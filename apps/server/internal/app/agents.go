@@ -71,7 +71,7 @@ func MountAgents(r chi.Router, pool *pgxpool.Pool) {
 			var expires time.Time
 			err := pool.QueryRow(r.Context(), `WITH entry AS (
 INSERT INTO agent_enrollment(token_digest, created_by, expires_at)
-VALUES ($1,$2,now()+interval '15 minutes') RETURNING id,expires_at
+VALUES ($1,$2,now()+make_interval(hours => (SELECT enrollment_token_hours FROM agent_policy WHERE singleton))) RETURNING id,expires_at
 ), audit AS (INSERT INTO audit_log(actor_id,event) SELECT $2,'agent.enrollment.issued:'||id::text FROM entry)
 SELECT id::text,expires_at FROM entry`, digest[:], user.ID).Scan(&id, &expires)
 			if err != nil {
@@ -80,6 +80,7 @@ SELECT id::text,expires_at FROM entry`, digest[:], user.ID).Scan(&id, &expires)
 			}
 			reply(w, 201, map[string]any{"id": id, "token": token, "expiresAt": expires})
 		})
+		r.Get("/api/v1/agents/summary", func(w http.ResponseWriter, r *http.Request) { endpointSummary(w, r, pool) })
 		r.Get("/api/v1/agents", func(w http.ResponseWriter, r *http.Request) {
 			user, ok := authorize(w, r, pool, "agents.read")
 			if !ok {
@@ -336,30 +337,46 @@ func listAgents(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, seeA
 	if !ok {
 		return
 	}
+	status := r.URL.Query().Get("status")
+	tag, validTag := tagFilter(r.URL.Query().Get("tag"))
+	if !validTag || (status != "" && status != "online" && status != "offline" && status != "revoked") {
+		fail(w, r, 400, "INVALID_FILTER", "Check the endpoint status or tag filter.")
+		return
+	}
+	if tag != "" && !seeAssets {
+		fail(w, r, 403, "ACCESS_DENIED", "Asset access is required to filter linked tags.")
+		return
+	}
 	rows, err := pool.Query(r.Context(), `SELECT a.id::text,d.id::text,d.hostname,d.os_family,d.architecture,a.version,a.last_seen,a.last_inventory_at,coalesce(d.asset_id::text,''),coalesce(asset.asset_number,''),
-coalesce(latest.os_name,''),coalesce(latest.serial,''),
+coalesce(latest.os_name,''),coalesce(latest.serial,''),coalesce(asset.tags,'{}'::text[]),
 CASE WHEN a.revoked_at IS NOT NULL THEN 'revoked' WHEN a.last_seen>now()-interval '15 minutes' THEN 'online' ELSE 'offline' END
-FROM (SELECT id,device_id,version,last_seen,last_inventory_at,revoked_at FROM endpoint_agent ORDER BY last_seen DESC,id LIMIT 51 OFFSET $1) a
+FROM endpoint_agent a
 JOIN inventory_device d ON d.id=a.device_id LEFT JOIN asset ON asset.id=d.asset_id
 LEFT JOIN LATERAL (
   SELECT payload->>'osName' AS os_name, payload->>'serial' AS serial
   FROM inventory_snapshot WHERE $2::boolean AND agent_id=a.id
   ORDER BY scanned_at DESC, received_at DESC, run_id DESC LIMIT 1
 ) latest ON true
-ORDER BY a.last_seen DESC,a.id`, (page-1)*50, seeHardware)
+WHERE ($3='' OR ($3='revoked' AND a.revoked_at IS NOT NULL)
+OR ($3='online' AND a.revoked_at IS NULL AND a.last_seen>now()-interval '15 minutes')
+OR ($3='offline' AND a.revoked_at IS NULL AND a.last_seen<=now()-interval '15 minutes'))
+AND ($4='' OR asset.tags @> ARRAY[$4]::text[])
+ORDER BY a.last_seen DESC,a.id LIMIT 51 OFFSET $1`, (page-1)*50, seeHardware, status, tag)
 	if err != nil {
 		agentUnavailable(w, r)
 		return
 	}
 	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (map[string]any, error) {
 		var id, device, host, family, arch, version, status, assetID, assetNumber, osName, serial string
+		var tags []string
 		var seen time.Time
 		var scanned *time.Time
-		err := row.Scan(&id, &device, &host, &family, &arch, &version, &seen, &scanned, &assetID, &assetNumber, &osName, &serial, &status)
+		err := row.Scan(&id, &device, &host, &family, &arch, &version, &seen, &scanned, &assetID, &assetNumber, &osName, &serial, &tags, &status)
 		if !seeAssets {
 			assetID, assetNumber = "", ""
+			tags = []string{}
 		}
-		return map[string]any{"id": id, "deviceId": device, "hostname": host, "osFamily": family, "osName": osName, "serial": serial, "architecture": arch, "version": version, "lastSeen": seen, "lastInventoryAt": scanned, "status": status, "assetId": assetID, "assetNumber": assetNumber}, err
+		return map[string]any{"id": id, "deviceId": device, "hostname": host, "osFamily": family, "osName": osName, "serial": serial, "architecture": arch, "version": version, "lastSeen": seen, "lastInventoryAt": scanned, "status": status, "tags": tags, "assetId": assetID, "assetNumber": assetNumber}, err
 	})
 	if err != nil {
 		agentUnavailable(w, r)

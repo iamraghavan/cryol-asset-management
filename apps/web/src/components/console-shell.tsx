@@ -12,7 +12,7 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
   page: 'dashboard' | 'assets' | 'agents' | 'organization'; user: string; permissions: string[];
   signingOut: boolean; onSignOut: () => void; children: ReactNode
 }) {
-  const [compact, setCompact] = useState(() => window.localStorage.getItem('cryol.sidebar.compact') === 'true')
+  const [compact, setCompact] = useState(() => window.innerWidth <= 760 || window.localStorage.getItem('cryol.sidebar.compact') === 'true')
   const [searchOpen, setSearchOpen] = useState(false)
   const canRead = permissions.includes('assets.read')
   const canCreate = canRead && permissions.includes('assets.create')
@@ -30,7 +30,11 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
   }, [canRead])
   return (
     <div className={compact ? 'shell shell-compact' : 'shell'}>
-      <aside className="shell-sidebar">
+      {!compact && <button className="mobile-nav-backdrop" aria-label="Close navigation" onClick={() => setCompact(true)} />}
+      <aside className="shell-sidebar" onClick={event => {
+        if (window.innerWidth <= 760 && (event.target as HTMLElement).closest('a')) setCompact(true)
+      }}>
+        <button className="mobile-nav-close icon-button" aria-label="Close sidebar" onClick={() => setCompact(true)}><X size={18} /></button>
         <Link to="/console/dashboard" className="shell-brand" title="Cryol Asset Management">
           <span className="brand-icon"><Boxes size={20} /></span><span className="nav-label">Cryol</span>
         </Link>

@@ -13,6 +13,7 @@ import { dashboardKey, useDebounced } from './lib/inventory'
 import type { Asset, AssetDetails, AssetFields, AssetPage } from './lib/inventory'
 
 const assetFields = z.object({
+  tags: z.array(z.string().regex(/^[a-z0-9][a-z0-9:_-]{0,31}$/, 'Use short tags with letters, digits, colons, underscores or hyphens.')).max(12, 'Use at most 12 tags.'),
   name: z.string().trim().min(1, 'Enter an asset name.').max(200),
   serial: z.string().trim().max(120),
   manufacturer: z.string().trim().max(120),
@@ -21,7 +22,7 @@ const assetFields = z.object({
   purchaseDate: z.union([z.literal(''), z.iso.date()]),
 })
 
-const defaults: AssetFields = { name: '', serial: '', manufacturer: '', model: '', purchaseDate: '', notes: '' }
+const defaults: AssetFields = { name: '', serial: '', manufacturer: '', model: '', purchaseDate: '', notes: '', tags: [] }
 const emptyAssets: Asset[] = []
 const assetDetailKey = (id: string) => ['assets', 'detail', id]
 
@@ -33,14 +34,15 @@ export function Assets({ permissions }: { permissions: string[] }) {
   const [selection, setSelection] = useState<{ scope: string; rows: RowSelectionState }>({ scope: '', rows: {} })
   const q = params.get('q') ?? ''
   const state = params.get('state') ?? ''
+  const tag = params.get('tag') ?? ''
   const sort = params.get('sort') ?? ''
   const manufacturer = params.get('manufacturer') ?? ''
   const from = params.get('from') ?? ''
   const to = params.get('to') ?? ''
-  const hasFilters = Boolean(state || sort || manufacturer || from || to)
+  const hasFilters = Boolean(state || tag || sort || manufacturer || from || to)
   const search = useDebounced(q.trim())
   const page = Math.max(1, Number(params.get('page')) || 1)
-  const selectionScope = JSON.stringify([search, state, sort, manufacturer, from, to, page])
+  const selectionScope = JSON.stringify([search, state, tag, sort, manufacturer, from, to, page])
   const rowSelection = selection.scope === selectionScope ? selection.rows : {}
   const detailID = params.get('asset') ?? ''
   const mode = params.get('mode')
@@ -50,8 +52,8 @@ export function Assets({ permissions }: { permissions: string[] }) {
   const client = useQueryClient()
 
   const list = useQuery({
-    queryKey: ['assets', 'list', search, state, sort, manufacturer, from, to, page],
-    queryFn: ({ signal }) => request<AssetPage>('/assets?' + new URLSearchParams({ q: search, state, sort, manufacturer, from, to, page: String(page) }), 'GET', undefined, signal),
+    queryKey: ['assets', 'list', search, state, tag, sort, manufacturer, from, to, page],
+    queryFn: ({ signal }) => request<AssetPage>('/assets?' + new URLSearchParams({ q: search, state, tag, sort, manufacturer, from, to, page: String(page) }), 'GET', undefined, signal),
     retry: false,
   })
   const detail = useQuery({
@@ -87,6 +89,7 @@ export function Assets({ permissions }: { permissions: string[] }) {
       }, { preventScrollReset: true })
     }}>{row.original.number}</button> },
     { accessorKey: 'name', header: 'Asset name' },
+    { accessorKey: 'tags', header: 'Tags', cell: ({ getValue }) => <div className="tag-list">{(getValue<string[]>() ?? []).map(tag => <span className="tag-pill" key={tag}>{tag}</span>)}</div> },
     { accessorKey: 'manufacturer', header: 'Manufacturer', cell: ({ getValue }) => getValue<string>() || '—' },
     { accessorKey: 'model', header: 'Model', cell: ({ getValue }) => getValue<string>() || '—' },
     { accessorKey: 'serial', header: 'Serial number', cell: ({ getValue }) => getValue<string>() || '—' },
@@ -111,7 +114,7 @@ export function Assets({ permissions }: { permissions: string[] }) {
       </header>
       <section className="table-panel" aria-label="Asset list">
         <div className="table-toolbar">
-          <label className="search-field"><Search size={17} /><input aria-label="Search asset registry" placeholder="Search by ID, name or serial number" maxLength={120} value={q} onChange={(event) => update({ q: event.target.value, page: '' }, true)} /></label>
+          <label className="search-field"><Search size={17} /><input aria-label="Search asset registry" placeholder="Search by ID, name, serial number or tag" maxLength={120} value={q} onChange={(event) => update({ q: event.target.value, page: '' }, true)} /></label>
           <button onClick={() => setFilterOpen(true)}><ListFilter size={16} /> Filters{hasFilters && ' •'}</button>
           <details className="column-menu">
             <summary className="button"><Columns3 size={16} /> Columns</summary>
@@ -119,6 +122,7 @@ export function Assets({ permissions }: { permissions: string[] }) {
               <label key={column.id}><input type="checkbox" checked={column.getIsVisible()} onChange={column.getToggleVisibilityHandler()} />{String(column.columnDef.header)}</label>
             )}</div>
           </details>
+          {tag && <button className="filter-chip" aria-label="Clear tag filter" onClick={() => update({ tag: '', page: '' })}>{tag} ×</button>}
           {state && <button className="filter-chip" aria-label="Clear status filter" onClick={() => update({ state: '', page: '' })}>{state === 'archived' ? 'Archived' : 'Active'} ×</button>}
         </div>
         {chosen.length > 0 && <div className="selection-toolbar">
@@ -130,7 +134,7 @@ export function Assets({ permissions }: { permissions: string[] }) {
         {list.isPending && <p className="table-state" role="status">Loading assets…</p>}
         {list.isError && <p className="table-state" role="alert">{list.error.message} <button onClick={() => void list.refetch()}>Retry</button></p>}
         {list.data?.items.length === 0 && <div className="table-state"><Boxes size={23} /><h2>{q || hasFilters ? 'No matching assets' : 'No assets registered'}</h2>
-          {q || hasFilters ? <button onClick={() => update({ q: '', state: '', sort: '', manufacturer: '', from: '', to: '', page: '' })}>Clear search and filters</button> : canCreate && <button onClick={() => update({ mode: 'create' })}>Register an asset</button>}
+          {q || hasFilters ? <button onClick={() => update({ q: '', state: '', tag: '', sort: '', manufacturer: '', from: '', to: '', page: '' })}>Clear search and filters</button> : canCreate && <button onClick={() => update({ mode: 'create' })}>Register an asset</button>}
         </div>}
         {table.getRowModel().rows.length > 0 && (
           <div className="asset-table-wrap">
@@ -153,7 +157,7 @@ export function Assets({ permissions }: { permissions: string[] }) {
           <button className="icon-button" aria-label="Next page" disabled={!list.data?.hasNext} onClick={() => update({ page: String(page + 1) })}><ChevronRight size={17} /></button>
         </div>}
       </section>
-      {filterOpen && <FilterDrawer filters={{ state, sort, manufacturer, from, to }} onClose={() => setFilterOpen(false)} onApply={(values) => {
+      {filterOpen && <FilterDrawer filters={{ state, tag, sort, manufacturer, from, to }} onClose={() => setFilterOpen(false)} onApply={(values) => {
         update({ ...values, page: '' })
         setFilterOpen(false)
       }} />}
@@ -171,7 +175,7 @@ export function Assets({ permissions }: { permissions: string[] }) {
   )
 }
 
-type AssetFilters = { state: string; sort: string; manufacturer: string; from: string; to: string }
+type AssetFilters = { tag: string; state: string; sort: string; manufacturer: string; from: string; to: string }
 
 function FilterDrawer({ filters, onClose, onApply }: {
   filters: AssetFilters; onClose: () => void; onApply: (values: AssetFilters) => void
@@ -182,7 +186,7 @@ function FilterDrawer({ filters, onClose, onApply }: {
       event.preventDefault()
       const data = new FormData(event.currentTarget)
       const values = {
-        state: String(data.get('state')), sort: String(data.get('sort')),
+        tag: String(data.get('tag')).trim(), state: String(data.get('state')), sort: String(data.get('sort')),
         manufacturer: String(data.get('manufacturer')).trim(), from: String(data.get('from')), to: String(data.get('to')),
       }
       if (values.from && values.to && values.from > values.to) {
@@ -194,12 +198,13 @@ function FilterDrawer({ filters, onClose, onApply }: {
       <div className="drawer-body field-grid">
         <label>Status<select name="state" defaultValue={filters.state}><option value="">All statuses</option><option value="active">Active</option><option value="archived">Archived</option></select></label>
         <label>Sort by<select name="sort" defaultValue={filters.sort}><option value="">Newest first</option><option value="oldest">Oldest first</option><option value="name">Asset name</option><option value="number">Asset ID</option></select></label>
+        <label className="field-wide">Classification tag<input name="tag" maxLength={32} defaultValue={filters.tag} placeholder="department:finance" /></label>
         <label className="field-wide">Manufacturer<input name="manufacturer" maxLength={120} defaultValue={filters.manufacturer} /></label>
         <label>Purchased from<input name="from" type="date" defaultValue={filters.from} /></label>
         <label>Purchased through<input name="to" type="date" defaultValue={filters.to} /></label>
         {error && <p className="field-error field-wide" role="alert">{error}</p>}
       </div>
-      <footer className="drawer-footer"><button type="button" onClick={() => onApply({ state: '', sort: '', manufacturer: '', from: '', to: '' })}>Reset filters</button><button className="button-primary">Apply filters</button></footer>
+      <footer className="drawer-footer"><button type="button" onClick={() => onApply({ state: '', tag: '', sort: '', manufacturer: '', from: '', to: '' })}>Reset filters</button><button className="button-primary">Apply filters</button></footer>
     </form>
   </RecordDrawer>
 }
@@ -251,6 +256,12 @@ function AssetEditor({ asset, onClose, onSaved }: { asset?: Asset; onClose: () =
           <label>Purchase date<input type="date" {...form.register('purchaseDate')} aria-invalid={Boolean(errors.purchaseDate)} />
             {errors.purchaseDate && <small className="field-error">Enter a valid purchase date.</small>}
           </label>
+          <label className="field-wide">Tags<input defaultValue={asset?.tags?.join(', ') ?? ''} maxLength={430} {...form.register('tags', {
+            setValueAs: (value: unknown) => typeof value === 'string' ? value.split(',').map(tag => tag.trim().toLowerCase().replace(/\s+/g, '-')).filter(Boolean) : value,
+          })} placeholder="department:finance, site:chennai, critical" aria-invalid={Boolean(errors.tags)} />
+            <small className="muted">Separate tags with commas. Up to 12 tags; 32 characters each. Linked endpoints inherit these classifications.</small>
+            {errors.tags && <small className="field-error">Check tag format and use at most 12 tags.</small>}
+          </label>
           <label className="field-wide">Notes<textarea {...form.register('notes')} maxLength={4000} rows={4} /></label>
         </fieldset>
         {save.isError && <p role="alert" className="field-error">{save.error.message}</p>}
@@ -295,6 +306,8 @@ function AssetView({ asset, canEdit, canArchive, onEdit, onChanged }: {
   return <>
     <div className="drawer-body">
       <AssetStatus asset={asset} />
+      <h3>Classification</h3>
+      <div className="tag-list">{asset.tags?.length ? asset.tags.map(tag => <span className="tag-pill" key={tag}>{tag}</span>) : <span className="muted">No tags assigned</span>}</div>
       <h3>Overview</h3>
       <dl className="asset-details">
         {([['Manufacturer', asset.manufacturer], ['Model', asset.model], ['Serial number', asset.serial], ['Purchase date', asset.purchaseDate], ['Notes', asset.notes]]).map(([key, value]) =>
@@ -324,8 +337,8 @@ function exportSelected(assets: Asset[]) {
     const safe = /^[\t\r\n]/.test(value) || /^[=+@-]/.test(value.trimStart()) ? "'" + value : value
     return '"' + safe.replaceAll('"', '""') + '"'
   }
-  const rows = [['Asset ID', 'Asset name', 'Manufacturer', 'Model', 'Serial number', 'Purchase date', 'Status'],
-    ...assets.map((asset) => [asset.number, asset.name, asset.manufacturer, asset.model, asset.serial, asset.purchaseDate, asset.archivedAt ? 'Archived' : 'Active'])]
+  const rows = [['Asset ID', 'Asset name', 'Manufacturer', 'Model', 'Serial number', 'Purchase date', 'Tags', 'Status'],
+    ...assets.map((asset) => [asset.number, asset.name, asset.manufacturer, asset.model, asset.serial, asset.purchaseDate, (asset.tags ?? []).join('; '), asset.archivedAt ? 'Archived' : 'Active'])]
   const file = new Blob([rows.map((row) => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(file)
   const link = document.createElement('a')

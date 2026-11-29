@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 
 export const dashboardKey = ['dashboard-summary']
 export type AssetFields = {
-  name: string; serial: string; manufacturer: string; model: string; notes: string; purchaseDate: string
+  name: string; serial: string; manufacturer: string; model: string; notes: string; purchaseDate: string; tags: string[]
 }
 export type Asset = AssetFields & {
   id: string; number: string; createdAt: string; archivedAt: string | null; revision: number

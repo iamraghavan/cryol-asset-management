@@ -45,6 +45,7 @@ func MountIdentity(r chi.Router, pool *pgxpool.Pool) {
 	limit := loginBudget{slots: make(chan struct{}, 4)}
 	r.Group(func(r chi.Router) {
 		r.Use(http.NewCrossOriginProtection().Handler)
+		mountEnrollmentPolicy(r, pool)
 		r.Post("/api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
 			var input struct{ Username, Password string }
 			if !decode(w, r, &input) {

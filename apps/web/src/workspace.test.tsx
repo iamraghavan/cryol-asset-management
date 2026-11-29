@@ -24,6 +24,8 @@ it('signs in, loads the authorized profile, and signs out', async () => {
         }
         authenticated = true
         return Response.json({ status: 'authenticated' })
+      case '/api/v1/administration/enrollment-policy':
+        return Response.json({ enrollmentTokenHours: 5 })
       case '/api/v1/organization/profile':
         return Response.json({ name: 'Example workshop', address: '', contact: '', timezone: 'UTC', currency: 'USD', financialYearMonth: 1, assetPrefix: 'CRY' })
       case '/api/v1/auth/logout':
@@ -65,6 +67,7 @@ it('takes a newly configured organization to the dashboard', async () => {
       if (init?.method === 'PUT') profile = JSON.parse(String(init.body))
       return Response.json(profile)
     }
+    if (path === '/api/v1/administration/enrollment-policy') return Response.json({ enrollmentTokenHours: 5 })
     if (path === '/api/v1/dashboard/summary') return Response.json({ totalAssets: 0 })
     throw new Error('Unexpected request')
   }))

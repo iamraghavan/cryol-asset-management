@@ -83,7 +83,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 		t.Fatal("saved profile is missing")
 	}
 	var asset assetRecord
-	created := call("POST", "/assets", `{"name":"Test laptop","serial":"TEST-01","manufacturer":"Example","purchaseDate":"2025-05-08"}`, "", 201)
+	created := call("POST", "/assets", `{"name":"Test laptop","serial":"TEST-01","manufacturer":"Example","purchaseDate":"2025-05-08","tags":["Finance","site:Chennai"]}`, "", 201)
 	if err := json.Unmarshal(created.Body.Bytes(), &asset); err != nil || asset.Number != "IT-000001" || asset.ID == "" {
 		t.Fatalf("asset not created: %s", created.Body)
 	}
@@ -105,6 +105,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 	if result := call("GET", path, "", "", 200); !strings.Contains(result.Body.String(), "asset.restored") {
 		t.Fatalf("asset history missing: %s", result.Body)
 	}
+	testDashboardFeatures(t, call)
 	if _, err := pool.Exec(ctx, "DELETE FROM role_permission WHERE permission_code='assets.update'"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +122,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("PUT", "/organization/profile", profile, "", 403)
+	call("PUT", "/administration/enrollment-policy", `{"enrollmentTokenHours":6}`, "", 403)
 	if _, err := pool.Exec(ctx, "UPDATE user_session SET expires_at=now()"); err != nil {
 		t.Fatal(err)
 	}
@@ -252,6 +254,17 @@ func testAgentInventory(t *testing.T, handler http.Handler, console func(string,
 		t.Fatalf("last complete software missing: %s", software)
 	}
 	console("PUT", "/agents/"+id+"/asset", `{"assetId":"`+assetID+`"}`, "", 200)
+	var summary struct{ Total, Online, Offline, Revoked int }
+	if err := json.Unmarshal(console("GET", "/agents/summary", "", "", 200).Body.Bytes(), &summary); err != nil || summary.Total != 1 || summary.Online != 1 {
+		t.Fatalf("incorrect endpoint totals: %+v (%v)", summary, err)
+	}
+	if result := console("GET", "/agents?tag=finance&status=online", "", "", 200); !strings.Contains(result.Body.String(), id) {
+		t.Fatal("linked endpoint classification filter failed")
+	}
+	if result := console("GET", "/dashboard/summary", "", "", 200); !strings.Contains(result.Body.String(), `"endpointCount":1`) {
+		t.Fatalf("tag endpoint count missing: %s", result.Body)
+	}
+	console("GET", "/agents?status=invalid", "", "", 400)
 	var list struct {
 		Items []struct {
 			ID, DeviceID, Hostname, OSName, Serial, Status, AssetID string
@@ -267,6 +280,10 @@ func testAgentInventory(t *testing.T, handler http.Handler, console func(string,
 	}
 	console("PUT", "/agents/"+id+"/asset", `{"assetId":null}`, "", 200)
 	console("POST", "/agents/"+id+"/revoke", "", "", 200)
+	var revokedSummary struct{ Total, Online, Offline, Revoked int }
+	if err := json.Unmarshal(console("GET", "/agents/summary", "", "", 200).Body.Bytes(), &revokedSummary); err != nil || revokedSummary.Revoked != 1 || revokedSummary.Online != 0 {
+		t.Fatalf("revoked endpoint counted online: %+v (%v)", revokedSummary, err)
+	}
 	send(true, "heartbeat", agent.Credential, nil, 401)
 	send(true, "inventory", agent.Credential, snapshot, 401)
 }

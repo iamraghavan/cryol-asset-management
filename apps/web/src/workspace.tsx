@@ -5,6 +5,8 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { RequestError, request } from './lib/api'
 import { ConsoleShell } from './components/console-shell'
+import { Dashboard } from './dashboard'
+import { EnrollmentPolicySettings } from './enrollment-policy'
 import { dashboardKey } from './lib/inventory'
 import { Assets } from './asset-registry'
 import { Agents } from './agent-console'
@@ -39,6 +41,7 @@ export function Workspace({ page = "organization" }: { page?: "dashboard" | "ass
       client.removeQueries({ queryKey: ['assets'] })
       client.removeQueries({ queryKey: dashboardKey })
       client.removeQueries({ queryKey: ['agents'] })
+      client.removeQueries({ queryKey: ['enrollment-policy'] })
     },
   })
   if (account.data) {
@@ -134,6 +137,7 @@ function Organization({ canEdit }: { canEdit: boolean }) {
       {profile.isPending && <p role="status">Loading profile…</p>}
       {profile.isError && <><p role="alert">{profile.error.message}</p><button onClick={() => void profile.refetch()}>Retry</button></>}
       {profile.data && <ProfileForm initial={profile.data} canEdit={canEdit} />}
+      <EnrollmentPolicySettings canEdit={canEdit} />
     </>
   )
 }
@@ -165,39 +169,5 @@ function ProfileForm({ initial, canEdit }: { initial: Profile; canEdit: boolean 
       {save.isSuccess && <p role="status">Profile saved.</p>}
       {save.isError && <p role="alert">{save.error.message}</p>}
     </form>
-  )
-}
-
-function Dashboard({ user }: { user: User }) {
-  const canReadProfile = user.permissions.includes('settings.read')
-  const canReadAssets = user.permissions.includes('assets.read')
-  const profile = useQuery({
-    queryKey: profileKey, queryFn: () => request<Profile>('/organization/profile'), enabled: canReadProfile, retry: false,
-  })
-  const summary = useQuery({
-    queryKey: dashboardKey, queryFn: () => request<{ totalAssets: number; activeAssets: number; archivedAssets: number }>('/dashboard/summary'), enabled: canReadAssets, retry: false,
-  })
-  return (
-    <>
-      <h1>Dashboard</h1>
-      {canReadProfile && profile.isPending && <p role="status">Loading organization…</p>}
-      {profile.isError && <p role="alert">{profile.error.message}</p>}
-      {profile.data?.name && <p>{profile.data.name}</p>}
-      {profile.data && !profile.data.name && user.permissions.includes('settings.manage') &&
-        <p><Link to="/console/settings/organization">Set up your organization</Link> to start registering assets.</p>}
-      {canReadAssets && (
-        <section aria-label="Asset summary">
-          {summary.isPending && <p role="status">Loading assets…</p>}
-          {summary.isError && <p role="alert">{summary.error.message} <button onClick={() => void summary.refetch()}>Retry</button></p>}
-          {summary.data && <div className="metric-grid">
-            <Link className="asset-summary" to="/console/assets"><h2>Total assets</h2><strong>{summary.data.totalAssets}</strong></Link>
-            <Link className="asset-summary" to="/console/assets?state=active"><h2>Active assets</h2><strong>{summary.data.activeAssets}</strong></Link>
-            <Link className="asset-summary" to="/console/assets?state=archived"><h2>Archived assets</h2><strong>{summary.data.archivedAssets}</strong></Link>
-          </div>}
-          <p><Link to="/console/assets">Open asset registry</Link></p>
-        </section>
-      )}
-      {!canReadProfile && !canReadAssets && <p>Your account has no dashboard modules enabled.</p>}
-    </>
   )
 }

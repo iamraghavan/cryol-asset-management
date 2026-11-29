@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Download, Eye, Monitor, Package, Plus, RefreshCw } from 'lucide-react'
-import { useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { enrollmentPolicyKey } from './enrollment-policy'
+import { useEffect, useState } from 'react'
 import { RecordDrawer } from './components/record-drawer'
 import { useDebounced } from './lib/inventory'
 import type { AssetPage } from './lib/inventory'
@@ -8,7 +10,7 @@ import { request, RequestError } from './lib/api'
 
 type Agent = {
   id: string; deviceId: string; hostname: string; osFamily: string; osName?: string; serial?: string; architecture: string
-  version: string; lastSeen: string; lastInventoryAt: string | null; status: string; assetId: string; assetNumber: string
+  tags: string[]; version: string; lastSeen: string; lastInventoryAt: string | null; status: string; assetId: string; assetNumber: string
 }
 type Enrollment = { id: string; token: string; expiresAt: string }
 type Hardware = {
@@ -29,13 +31,17 @@ function AgentTimestamp({ value }: { value: string | null }) {
 }
 
 export function Agents({ permissions }: { permissions: string[] }) {
+  const [params, setParams] = useSearchParams()
+  const status = params.get('status') ?? ''
+  const tag = params.get('tag') ?? ''
   const [selected, setSelected] = useState<{ id: string; software?: boolean } | null>(null)
-  const [page, setPage] = useState(1)
-  const [downloadsOpen, setDownloadsOpen] = useState(false)
+  const page = Math.max(1, Number(params.get('page')) || 1)
+  const setPage = (page: number) => setParams(current => { current.set('page', String(page)); return current })
+  const [downloadsOpen, setDownloadsOpen] = useState(params.get('downloads') === '1')
   const canEnroll = permissions.includes('agents.enroll')
   const list = useQuery({
-    queryKey: ['agents', 'list', page],
-    queryFn: ({ signal }) => request<{ items: Agent[]; hasNext: boolean }>('/agents?page=' + page, 'GET', undefined, signal),
+    queryKey: ['agents', 'list', page, status, tag],
+    queryFn: ({ signal }) => request<{ items: Agent[]; hasNext: boolean }>('/agents?' + new URLSearchParams({ page: String(page), status, tag }), 'GET', undefined, signal),
     refetchInterval: 60_000, retry: false,
   })
   const agent = list.data?.items.find((item) => item.id === selected?.id)
@@ -46,18 +52,22 @@ export function Agents({ permissions }: { permissions: string[] }) {
     </header>
     {canEnroll && <AgentDownloads open={downloadsOpen} close={() => setDownloadsOpen(false)} />}
     <section className="table-panel" aria-label="Registered agents">
-      <div className="table-toolbar"><button onClick={() => void list.refetch()} disabled={list.isFetching}><RefreshCw size={15} /> Refresh</button></div>
+      <div className="table-toolbar">
+          <label className="endpoint-filter">Endpoint status<select value={status} onChange={event => setParams(current => { current.set('status', event.target.value); current.delete('page'); return current })}><option value="">All endpoints</option><option value="online">Online</option><option value="offline">Offline</option><option value="revoked">Revoked</option></select></label>
+          {tag && <button className="filter-chip" onClick={() => setParams(current => { current.delete('tag'); current.delete('page'); return current })}>Tag: {tag} ×</button>}
+          <button onClick={() => void list.refetch()} disabled={list.isFetching}><RefreshCw size={15} /> Refresh</button></div>
       {list.isPending && <p className="table-state" role="status">Loading agents…</p>}
       {list.isError && <p className="table-state" role="alert">{list.error.message}</p>}
       {list.data?.items.length === 0 && <div className="table-state"><Monitor size={24} /><h2>No agents enrolled</h2></div>}
       {!!list.data?.items.length && <div className="asset-table-wrap"><table className="asset-table">
-        <thead><tr><th scope="col">Hostname</th><th scope="col">Device ID</th><th scope="col">Agent ID</th><th scope="col">Serial number</th><th scope="col">Operating system</th><th scope="col">Last seen</th><th scope="col">Device status</th><th scope="col">Last scan</th><th scope="col">Agent version</th><th scope="col">Actions</th></tr></thead>
+        <thead><tr><th scope="col">Hostname</th><th scope="col">Device ID</th><th scope="col">Agent ID</th><th scope="col">Serial number</th><th scope="col">Operating system</th>{permissions.includes('assets.read') && <th scope="col">Classification</th>}<th scope="col">Last seen</th><th scope="col">Device status</th><th scope="col">Last scan</th><th scope="col">Agent version</th><th scope="col">Actions</th></tr></thead>
         <tbody>{list.data.items.map((item) => <tr key={item.id}>
           <td><button className="text-button" onClick={() => setSelected({ id: item.id })}>{item.hostname || 'Awaiting first inventory'}</button></td>
           <td><code className="agent-table-id" title={item.deviceId}>{item.deviceId}</code></td>
           <td><code className="agent-table-id" title={item.id}>{item.id}</code></td>
           <td>{item.serial || '—'}</td>
           <td>{item.osName || osLabels[item.osFamily] || item.osFamily || '—'} {item.architecture}</td>
+          {permissions.includes('assets.read') && <td><div className="tag-list">{item.tags?.map(tag => <span className="tag-pill" key={tag}>{tag}</span>)}</div></td>}
           <td><AgentTimestamp value={item.lastSeen} /></td>
           <td><span className={item.status === 'online' ? 'badge' : 'badge badge-muted'}>{item.status}</span></td>
           <td><AgentTimestamp value={item.lastInventoryAt} /></td><td>{item.version || '—'}</td>
@@ -85,6 +95,10 @@ function AgentDownloads({ open, close }: { open: boolean; close: () => void }) {
     enabled: open,
     queryFn: ({ signal }) => request<{ origin: string; platforms: string[]; windowsInstaller: boolean; windowsInstallerTest: boolean; windowsInstallerBundledCA: boolean; publicCA: boolean }>('/agents/setup', 'GET', undefined, signal),
     retry: false,
+  })
+  const policy = useQuery({
+    queryKey: enrollmentPolicyKey, enabled: open,
+    queryFn: () => request<{ enrollmentTokenHours: number }>('/administration/enrollment-policy'), retry: false,
   })
   const issue = useMutation({
     gcTime: 0, mutationFn: () => request<Enrollment>('/agents/enrollment-tokens', 'POST'),
@@ -134,9 +148,11 @@ function AgentDownloads({ open, close }: { open: boolean; close: () => void }) {
       </>}
       <div className="agent-enrollment">
         <h3>Enrollment token</h3>
+        {policy.data && <p>New tokens are valid for {policy.data.enrollmentTokenHours} hours and can enroll one endpoint.</p>}
+        {policy.isError && <p role="alert">Token lifetime could not be loaded. The server policy will apply.</p>}
 
         {credential && <>
-          <p>The token expires at {date(credential.expiresAt)}.</p>
+          <TokenExpiry expiresAt={credential.expiresAt} onRenew={() => { setCredential(undefined); setCopied(false) }} />
           <label>Enrollment token<input readOnly value={credential.token} spellCheck={false} onFocus={(event) => event.target.select()} /></label>
           {navigator.clipboard && <button onClick={() => {
             void navigator.clipboard.writeText(credential.token).then(() => setCopied(true), () => setCopied(false))
@@ -312,5 +328,18 @@ function AssetLink({ item }: { item: Agent }) {
         <button type="submit" disabled={!assetId || save.isPending}>Save link</button>
         {item.assetId && <button type="button" disabled={save.isPending} onClick={() => save.mutate('')}>Unlink asset</button>}
       </form>}
+  </div>
+}
+
+function TokenExpiry({ expiresAt, onRenew }: { expiresAt: string; onRenew: () => void }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  const minutes = Math.max(0, Math.ceil((new Date(expiresAt).getTime() - now) / 60_000))
+  return <div className="token-expiry" role="status">
+    <p>Expires <time dateTime={expiresAt}>{date(expiresAt)}</time></p>
+    {minutes > 0 ? <p>{Math.floor(minutes / 60)}h {minutes % 60}m remaining</p> : <><p>This token has expired.</p><button onClick={onRenew}>Prepare a new token</button></>}
   </div>
 }

@@ -68,3 +68,20 @@ jobs:
       - name: Stop test services
         if: always()
         run: docker compose down
+
+
+  responsive-dashboard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm --filter @cryol/web exec playwright install --with-deps chromium
+      - run: corepack pnpm --filter @cryol/web exec playwright test --config playwright.dashboard.config.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: responsive-dashboard-screenshots
+          path: apps/web/test-results/
