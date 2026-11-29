@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -131,6 +132,54 @@ func TestIdentityAndOrganization(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE event='organization.profile.updated'").Scan(&events); err != nil || events != 1 {
 		t.Fatalf("expected one audited update, got %d (%v)", events, err)
 	}
+	// Recovery must work after bootstrap without discarding application data.
+	newPassword := "new recovery test passphrase"
+	if err := auth.RecoverAdministrator(ctx, pool, "test-admin", []byte("short")); err == nil {
+		t.Fatal("short recovery password was accepted")
+	}
+	oldToken, err := auth.Login(ctx, pool, "test-admin", password, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, "UPDATE app_user SET active=false WHERE username='test-admin'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := auth.RecoverAdministrator(ctx, pool, " TEST-ADMIN ", []byte(newPassword)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.Current(ctx, pool, oldToken); !errors.Is(err, auth.ErrCredentials) {
+		t.Fatalf("previous session survived recovery: %v", err)
+	}
+	if _, err := auth.Login(ctx, pool, "test-admin", password, ""); !errors.Is(err, auth.ErrCredentials) {
+		t.Fatalf("previous password survived recovery: %v", err)
+	}
+	newLogin := call("POST", "/auth/login", `{"username":"test-admin","password":"`+newPassword+`"}`, "https://cryol.test", 200)
+	cookie = newLogin.Result().Cookies()[0]
+	call("GET", "/assets/"+asset.ID, "", "", 200)
+	if result := call("GET", "/organization/profile", "", "", 200); !strings.Contains(result.Body.String(), "Cryol Test") {
+		t.Fatal("organization data changed during recovery")
+	}
+	// If the operator forgot the old username, creating the requested admin
+	// preserves the existing account and avoids renaming audit history.
+	if err := auth.RecoverAdministrator(ctx, pool, "admin", []byte(newPassword)); err != nil {
+		t.Fatal(err)
+	}
+	adminToken, err := auth.Login(ctx, pool, "admin", newPassword, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminUser, err := auth.Current(ctx, pool, adminToken)
+	if err != nil || !adminUser.Can("settings.read") {
+		t.Fatalf("recovered account is not an administrator: %+v (%v)", adminUser, err)
+	}
+	var userCount, recoveryEvents int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM app_user").Scan(&userCount); err != nil || userCount != 2 {
+		t.Fatalf("existing accounts were not preserved: %d (%v)", userCount, err)
+	}
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE event='administrator.recovered'").Scan(&recoveryEvents); err != nil || recoveryEvents != 2 {
+		t.Fatalf("recovery audit events missing: %d (%v)", recoveryEvents, err)
+	}
+
 }
 
 func testAgentInventory(t *testing.T, handler http.Handler, console func(string, string, string, string, int) *httptest.ResponseRecorder, assetID string) {

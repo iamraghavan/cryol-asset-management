@@ -31,8 +31,8 @@ func run(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "setup" {
 		return runSetup(ctx, args[1:])
 	}
-	if !(len(args) == 1 && (args[0] == "migrate" || args[0] == "schema-check")) && !(len(args) == 2 && args[0] == "bootstrap-admin") {
-		return errors.New("usage: cryol-cli setup [--write-env PATH] [--restore BACKUP] | migrate | schema-check | bootstrap-admin USERNAME")
+	if !(len(args) == 1 && (args[0] == "migrate" || args[0] == "schema-check")) && !(len(args) == 2 && (args[0] == "bootstrap-admin" || args[0] == "recover-admin")) {
+		return errors.New("usage: cryol-cli setup [--write-env PATH] [--restore BACKUP] | migrate | schema-check | bootstrap-admin USERNAME | recover-admin USERNAME")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -51,7 +51,7 @@ func run(ctx context.Context, args []string) error {
 	if err := database.Check(ctx, pool); err != nil {
 		return err
 	}
-	if args[0] != "bootstrap-admin" {
+	if args[0] != "bootstrap-admin" && args[0] != "recover-admin" {
 		return nil
 	}
 	password, err := readAdminPassword()
@@ -59,13 +59,16 @@ func run(ctx context.Context, args []string) error {
 		return err
 	}
 	defer clear(password)
+	if args[0] == "recover-admin" {
+		return auth.RecoverAdministrator(ctx, pool, args[1], password)
+	}
 	return auth.Bootstrap(ctx, pool, args[1], password)
 }
 
 func readAdminPassword() ([]byte, error) {
 	in := int(os.Stdin.Fd())
 	if !term.IsTerminal(in) {
-		return nil, errors.New("administrator bootstrap requires an interactive terminal")
+		return nil, errors.New("administrator password entry requires an interactive terminal")
 	}
 	fmt.Fprint(os.Stderr, "Administrator password: ")
 	password, err := term.ReadPassword(in)
