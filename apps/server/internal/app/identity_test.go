@@ -137,7 +137,9 @@ func TestIdentityAndOrganization(t *testing.T) {
 		t.Fatalf("expected one audited update, got %d (%v)", events, err)
 	}
 	var beforeRecoveryUsers int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM app_user").Scan(&beforeRecoveryUsers); err != nil { t.Fatal(err) }
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM app_user").Scan(&beforeRecoveryUsers); err != nil {
+		t.Fatal(err)
+	}
 	// Recovery must work after bootstrap without discarding application data.
 	newPassword := "new recovery test passphrase"
 	if err := auth.RecoverAdministrator(ctx, pool, "test-admin", []byte("short")); err == nil {
