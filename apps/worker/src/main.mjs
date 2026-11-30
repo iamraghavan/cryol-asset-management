@@ -1,0 +1,44 @@
+import { readFile } from 'node:fs/promises'
+import pg from 'pg'
+import { z } from 'zod'
+import { createTenantWorker, organizationSchema } from './platform.mjs'
+
+const databaseURL = process.env.CRYOL_DATABASE_URL
+const redisURL = process.env.CRYOL_REDIS_URL
+if (!databaseURL || !redisURL) throw new Error('Worker requires CRYOL_DATABASE_URL and CRYOL_REDIS_URL')
+const bootstrap = new pg.Pool({ connectionString: databaseURL, max: 1, connectionTimeoutMillis: 3000 })
+const identity = await bootstrap.query('SELECT id FROM installation_info WHERE singleton')
+await bootstrap.end()
+const instanceID = z.string().uuid().parse(identity.rows[0]?.id)
+let organizations = [{ id: instanceID, slug: 'default' }]
+if (process.env.CRYOL_ORGANIZATIONS_FILE) {
+  const text = await readFile(process.env.CRYOL_ORGANIZATIONS_FILE, 'utf8')
+  if (text.length > 32768) throw new Error('Organization registry is too large')
+  organizations.push(...z.array(organizationSchema).max(15).parse(JSON.parse(text)))
+}
+const workers = []
+let lastErrorAt = 0
+const reportError = code => {
+  if (Date.now() - lastErrorAt > 30000) {
+    lastErrorAt = Date.now()
+    console.error(JSON.stringify({ level: 'warn', code, message: 'Maintenance dispatch will retry; PostgreSQL retains pending events.' }))
+  }
+}
+try {
+  for (const organization of organizations) workers.push(await createTenantWorker({ databaseURL, redisURL, instanceID, organization, reportError }))
+} catch {
+  for (const worker of workers) await worker.close()
+  throw new Error('Cannot initialize maintenance worker; check organization registry and database access')
+}
+console.info(JSON.stringify({ status: 'running', organizations: workers.length }))
+let closing = false
+async function close() {
+  if (closing) return
+  closing = true
+  const deadline = setTimeout(() => process.exit(1), 15000)
+  deadline.unref()
+  await Promise.allSettled(workers.map(worker => worker.close()))
+  clearTimeout(deadline)
+}
+process.on('SIGINT', () => { void close() })
+process.on('SIGTERM', () => { void close() })

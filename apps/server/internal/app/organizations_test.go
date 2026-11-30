@@ -214,7 +214,7 @@ func TestOrganizationIsolation(t *testing.T) {
 	}
 	testOrganizationOIDC(t, a, b)
 	testOrganizationCache(t, a, b)
- testMaintenanceOperations(t,a,b)
+	testMaintenanceOperations(t, a, b)
 	// Every private table has FORCE RLS and an explicit organization policy.
 	rows, err := a.Query(ctx, "SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=c.oid AND attname='organization_id') AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity OR NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=c.oid))")
 	if err != nil {

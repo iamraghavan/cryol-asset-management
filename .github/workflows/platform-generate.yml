@@ -21,13 +21,16 @@ jobs:
       - name: Resolve platform dependencies
         run: |
           corepack pnpm --filter @cryol/web add --save-exact zustand@5.1.0 echarts@6.1.0
+          corepack pnpm --filter @cryol/worker add --save-exact bullmq@6.7.10 pg@8.16.3 zod@4.3.6
           cd apps/server
           go mod tidy
+          go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
       - name: Generate formatting and dependency manifest
         run: |
           python3 - <<'PY'
           import pathlib, subprocess, json
-          paths = ['pnpm-lock.yaml','apps/web/package.json','apps/server/go.mod','apps/server/go.sum']
+          paths = ['pnpm-lock.yaml','apps/web/package.json','apps/worker/package.json','apps/server/go.mod','apps/server/go.sum']
+          paths.extend(str(path) for path in pathlib.Path('apps/server/internal/database/dbsql').glob('*.go'))
           for path in sorted(pathlib.Path('apps/server').rglob('*.go')):
               current = path.read_text()
               formatted = subprocess.check_output(['gofmt',str(path)],text=True)

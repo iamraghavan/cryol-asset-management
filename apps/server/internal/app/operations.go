@@ -15,7 +15,7 @@ import (
 
 type operationInput struct {
 	Name, Code, Email, DepartmentID, Product, Vendor, Reference, ExpiresOn string
-	Notes, AssetID, EmployeeID, LicenseID, State, EmploymentType                           string
+	Notes, AssetID, EmployeeID, LicenseID, State, EmploymentType           string
 	Seats                                                                  int
 	Active                                                                 *bool
 }
@@ -166,7 +166,9 @@ func writeOperation(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 		return
 	}
 	err := pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
- if _,err:=tx.Exec(r.Context(),"SELECT id FROM organization WHERE id=cryol_organization_id() FOR UPDATE");err!=nil{return err}
+		if _, err := tx.Exec(r.Context(), "SELECT id FROM organization WHERE id=cryol_organization_id() FOR UPDATE"); err != nil {
+			return err
+		}
 		query := ""
 		var args []any
 		switch kind {
@@ -194,9 +196,13 @@ func writeOperation(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 					return err
 				}
 			}
-			if input.EmploymentType=="" {input.EmploymentType="employee"}
- if input.EmploymentType!="employee" && input.EmploymentType!="contractor" {return operationRule("Choose employee or contractor.")}
- active := true
+			if input.EmploymentType == "" {
+				input.EmploymentType = "employee"
+			}
+			if input.EmploymentType != "employee" && input.EmploymentType != "contractor" {
+				return operationRule("Choose employee or contractor.")
+			}
+			active := true
 			if input.Active != nil {
 				active = *input.Active
 			}
@@ -214,10 +220,10 @@ func writeOperation(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 					}
 				}
 				query = "UPDATE employee SET name=$1,employee_number=$2,email=$3,department_id=$4,active=$5,employment_type=$7 WHERE id=$6 RETURNING id::text"
-				args = []any{input.Name, input.Code, input.Email, department, active, id,input.EmploymentType}
+				args = []any{input.Name, input.Code, input.Email, department, active, id, input.EmploymentType}
 			} else {
 				query = "INSERT INTO employee(name,employee_number,email,department_id,active,employment_type) VALUES($1,$2,$3,$4,$5,$6) RETURNING id::text"
-				args = []any{input.Name, input.Code, input.Email, department, active,input.EmploymentType}
+				args = []any{input.Name, input.Code, input.Email, department, active, input.EmploymentType}
 			}
 		case "licenses":
 			expires, valid := optionalAssetDate(input.ExpiresOn)
@@ -353,7 +359,9 @@ func changeLifecycle(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool)
 		return
 	}
 	err := pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
- if _,err:=tx.Exec(r.Context(),"SELECT id FROM organization WHERE id=cryol_organization_id() FOR UPDATE");err!=nil{return err}
+		if _, err := tx.Exec(r.Context(), "SELECT id FROM organization WHERE id=cryol_organization_id() FOR UPDATE"); err != nil {
+			return err
+		}
 		var previous string
 		if err := tx.QueryRow(r.Context(), "SELECT lifecycle_state FROM asset WHERE id=$1 AND archived_at IS NULL FOR UPDATE", id).Scan(&previous); err != nil {
 			return err
@@ -375,12 +383,16 @@ func changeLifecycle(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool)
 		if (input.State == "available" && assigned) || (input.State == "in_use" && !assigned) {
 			return operationRule("Return or assign the asset before changing its ownership state.")
 		}
-		if input.State=="retired" || input.State=="disposed" {
- var open bool
- if err:=tx.QueryRow(r.Context(),"SELECT EXISTS(SELECT 1 FROM work_order WHERE asset_id=$1 AND status NOT IN ('completed','cancelled'))",id).Scan(&open);err!=nil{return err}
- if open {return operationRule("Complete or cancel open work orders before retiring this asset.")}
- }
- if input.State == "retired" {
+		if input.State == "retired" || input.State == "disposed" {
+			var open bool
+			if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM work_order WHERE asset_id=$1 AND status NOT IN ('completed','cancelled'))", id).Scan(&open); err != nil {
+				return err
+			}
+			if open {
+				return operationRule("Complete or cancel open work orders before retiring this asset.")
+			}
+		}
+		if input.State == "retired" {
 			if _, err := tx.Exec(r.Context(), "UPDATE asset_assignment SET returned_at=now() WHERE asset_id=$1 AND returned_at IS NULL", id); err != nil {
 				return err
 			}

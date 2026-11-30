@@ -18,7 +18,7 @@ import (
 	"github.com/cryol/cryol-asset-management/apps/server/internal/config"
 	"github.com/cryol/cryol-asset-management/apps/server/internal/database"
 	"github.com/go-chi/chi/v5"
-"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 var version = "dev"
@@ -67,25 +67,29 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("database startup check failed: %w", err)
 	}
-	cache,err:=app.NewResponseCache(ctx,os.Getenv("CRYOL_REDIS_URL"),pool)
- if err!=nil {return err}
- defer cache.Close()
- handler, closeOrganizations, err := app.OrganizationRouter(ctx,cfg.DatabaseURL,pool,func(tenantPool *pgxpool.Pool,slug string,oidcSettings *app.OIDCSettings) http.Handler {
- return app.Handler(log,func(ctx context.Context) error { return database.Check(ctx,tenantPool) }, version,cfg.WebDir,func(r chi.Router) {
- pool:=tenantPool
- r.Group(func(r chi.Router){
- r.Use(cache.Middleware(pool))
-		app.MountIdentity(r, pool)
- app.MountOIDC(r,pool,slug,oidcSettings)
-		app.MountAssets(r, pool)
-		app.MountAgents(r, pool)
-		app.MountOperations(r, pool)
- app.MountMaintenance(r,pool)
- })
- })
- })
- if err!=nil {return err}
- defer closeOrganizations()
+	cache, err := app.NewResponseCache(ctx, os.Getenv("CRYOL_REDIS_URL"), pool)
+	if err != nil {
+		return err
+	}
+	defer cache.Close()
+	handler, closeOrganizations, err := app.OrganizationRouter(ctx, cfg.DatabaseURL, pool, func(tenantPool *pgxpool.Pool, slug string, oidcSettings *app.OIDCSettings) http.Handler {
+		return app.Handler(log, func(ctx context.Context) error { return database.Check(ctx, tenantPool) }, version, cfg.WebDir, func(r chi.Router) {
+			pool := tenantPool
+			r.Group(func(r chi.Router) {
+				r.Use(cache.Middleware(pool))
+				app.MountIdentity(r, pool)
+				app.MountOIDC(r, pool, slug, oidcSettings)
+				app.MountAssets(r, pool)
+				app.MountAgents(r, pool)
+				app.MountOperations(r, pool)
+				app.MountMaintenance(r, pool)
+			})
+		})
+	})
+	if err != nil {
+		return err
+	}
+	defer closeOrganizations()
 	if cert == "" {
 		local := handler
 		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -13,6 +13,30 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction", "--requirepass", "${CRYOL_REDIS_PASSWORD:?Set CRYOL_REDIS_PASSWORD in .env}"]
+    environment:
+      REDISCLI_AUTH: ${CRYOL_REDIS_PASSWORD:?Set CRYOL_REDIS_PASSWORD in .env}
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  worker:
+    build:
+      context: .
+      dockerfile: apps/worker/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      CRYOL_DATABASE_URL: postgres://cryol:${CRYOL_POSTGRES_PASSWORD}@db:5432/cryol?sslmode=disable
+      CRYOL_REDIS_URL: redis://:${CRYOL_REDIS_PASSWORD}@redis:6379/0
   app:
     build: .
     depends_on:
@@ -20,6 +44,7 @@ services:
         condition: service_healthy
     environment:
       CRYOL_DATABASE_URL: postgres://cryol:${CRYOL_POSTGRES_PASSWORD}@db:5432/cryol?sslmode=disable
+      CRYOL_REDIS_URL: redis://:${CRYOL_REDIS_PASSWORD}@redis:6379/0
       CRYOL_HTTP_ADDR: 0.0.0.0:8443
       CRYOL_WEB_DIR: /opt/cryol/web
       CRYOL_TLS_CERT: /var/lib/cryol/tls/server.pem
@@ -35,4 +60,5 @@ services:
       retries: 12
 volumes:
   postgres:
+  redis:
   tls:
