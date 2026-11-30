@@ -10,6 +10,8 @@ import { EnrollmentPolicySettings } from './enrollment-policy'
 import { dashboardKey } from './lib/inventory'
 import { Assets } from './asset-registry'
 import { Agents } from './agent-console'
+import { Operations } from './operations'
+import type { OperationsMode } from './operations'
 
 type User = { username: string; permissions: string[] }
 type Profile = {
@@ -20,7 +22,7 @@ type Profile = {
 const accountKey = ['account']
 const profileKey = ['organization-profile']
 
-export function Workspace({ page = "organization" }: { page?: "dashboard" | "assets" | "agents" | "organization" }) {
+export function Workspace({ page = "organization", mode = "employees" }: { page?: "dashboard" | "assets" | "agents" | "organization" | "operations"; mode?: OperationsMode }) {
   const client = useQueryClient()
   const account = useQuery({
     queryKey: accountKey,
@@ -42,6 +44,7 @@ export function Workspace({ page = "organization" }: { page?: "dashboard" | "ass
       client.removeQueries({ queryKey: dashboardKey })
       client.removeQueries({ queryKey: ['agents'] })
       client.removeQueries({ queryKey: ['enrollment-policy'] })
+      client.removeQueries({ queryKey: ['operations'] })
     },
   })
   if (account.data) {
@@ -57,6 +60,7 @@ export function Workspace({ page = "organization" }: { page?: "dashboard" | "ass
         {page === 'agents' && (permissions.includes('agents.read')
           ? <Agents permissions={permissions} />
           : <p>You do not have permission to view agents.</p>)}
+        {page === 'operations' && <Operations key={mode} mode={mode} permissions={permissions} />}
         {page === 'organization' && (permissions.includes('settings.read')
           ? <Organization canEdit={permissions.includes('settings.manage')} />
           : <p>You do not have permission to view organization settings.</p>)}

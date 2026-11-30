@@ -9,7 +9,7 @@ import { useDebounced } from '../lib/inventory'
 import type { AssetPage } from '../lib/inventory'
 
 export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, children }: {
-  page: 'dashboard' | 'assets' | 'agents' | 'organization'; user: string; permissions: string[];
+  page: 'dashboard' | 'assets' | 'agents' | 'organization' | 'operations'; user: string; permissions: string[];
   signingOut: boolean; onSignOut: () => void; children: ReactNode
 }) {
   const [compact, setCompact] = useState(() => window.innerWidth <= 760 || window.localStorage.getItem('cryol.sidebar.compact') === 'true')
@@ -42,9 +42,24 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
           <NavLink to="/console/dashboard" title="Dashboard"><LayoutDashboard /><span className="nav-label">Dashboard</span></NavLink>
           {canRead && <NavLink to="/console/assets" title="Assets"><Boxes /><span className="nav-label">Assets</span></NavLink>}
           {permissions.includes('agents.read') && <NavLink to="/console/agents" title="Endpoint agents"><Monitor /><span className="nav-label">Endpoint agents</span></NavLink>}
+          {permissions.includes('people.read') && <>
+            <NavLink to="/console/operations/departments" title="Departments"><Building2 /><span className="nav-label">Departments</span></NavLink>
+            <NavLink to="/console/operations/employees" title="Employees"><Building2 /><span className="nav-label">Employees</span></NavLink>
+          </>}
+          {canRead && permissions.includes('people.read') && <NavLink to="/console/operations/assignments" title="Assignments"><Boxes /><span className="nav-label">Assignments</span></NavLink>}
+          {permissions.includes('licenses.read') && <>
+            <NavLink to="/console/operations/licenses" title="Software licenses"><Boxes /><span className="nav-label">Software licenses</span></NavLink>
+            {permissions.includes('people.read') && <NavLink to="/console/operations/allocations" title="License allocations"><Boxes /><span className="nav-label">License allocations</span></NavLink>}
+          </>}
+          {permissions.includes('reports.read') && <>
+            {permissions.includes('hardware.read') && <NavLink to="/console/operations/hardware" title="Hardware report"><Monitor /><span className="nav-label">Hardware report</span></NavLink>}
+            {permissions.includes('software.read') && <NavLink to="/console/operations/software" title="Software report"><Monitor /><span className="nav-label">Software report</span></NavLink>}
+            {permissions.includes('hardware.read') && permissions.includes('software.read') && <NavLink to="/console/operations/changes" title="Inventory changes"><Activity /><span className="nav-label">Inventory changes</span></NavLink>}
+          </>}
           <details open>
             <summary title="Administration"><Building2 /><span className="nav-label">Administration</span><ChevronDown className="group-chevron" /></summary>
             {canSettings && <NavLink to="/console/settings/organization" title="Organization settings"><Building2 /><span className="nav-label">Organization settings</span></NavLink>}
+            {permissions.includes('accounts.manage') && <NavLink to="/console/operations/accounts" title="User access"><Building2 /><span className="nav-label">User access</span></NavLink>}
             <NavLink to="/system" title="System status"><Activity /><span className="nav-label">System status</span></NavLink>
           </details>
         </nav>
@@ -58,7 +73,7 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
           <nav className="top-crumb" aria-label="Breadcrumb">
             <Link to="/console/dashboard">Console</Link>
             <span aria-hidden="true">/</span>
-            <span aria-current="page">{{ dashboard: 'Dashboard', assets: 'Assets', agents: 'Endpoint agents', organization: 'Organization settings' }[page]}</span>
+            <span aria-current="page">{{ dashboard: 'Dashboard', assets: 'Assets', agents: 'Endpoint agents', organization: 'Organization settings', operations: 'Operations' }[page]}</span>
           </nav>
           <div className="top-actions">
             {canRead && <SearchPalette open={searchOpen} onOpenChange={setSearchOpen} />}
