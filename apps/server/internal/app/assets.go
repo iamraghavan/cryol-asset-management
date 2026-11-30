@@ -236,7 +236,9 @@ func writeAsset(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, crea
 	args := []any{input.Name, input.Serial, input.Manufacturer, input.Model, input.Notes, purchase, user.ID}
 	if create {
 		item, err := scanAsset(pool.QueryRow(ctx, `WITH number AS (
-SELECT nextval('asset_number_seq') AS value, asset_prefix FROM organization_profile WHERE singleton
+UPDATE organization SET asset_counter=asset_counter+1
+WHERE id=cryol_organization_id() AND EXISTS(SELECT 1 FROM organization_profile WHERE singleton)
+RETURNING asset_counter AS value,(SELECT asset_prefix FROM organization_profile WHERE singleton) AS asset_prefix
 ), changed AS (
 INSERT INTO asset (asset_number,name,serial_number,manufacturer,model,notes,purchase_date,tags)
 SELECT asset_prefix || '-' || lpad(value::text, greatest(6,length(value::text)), '0'),$1,$2,$3,$4,$5,$6,COALESCE($8::text[],'{}'::text[]) FROM number RETURNING *

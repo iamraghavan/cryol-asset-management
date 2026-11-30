@@ -22,7 +22,7 @@ func Handler(log *slog.Logger, check func(context.Context) error, version, webDi
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("X-Frame-Options", "DENY")
 			w.Header().Set("Referrer-Policy", "no-referrer")
-			w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'")
+			w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'; style-src-attr 'unsafe-inline'")
 			w.Header().Set("X-Request-ID", middleware.GetReqID(r.Context()))
 			next.ServeHTTP(w, r)
 		})
@@ -62,6 +62,7 @@ func Handler(log *slog.Logger, check func(context.Context) error, version, webDi
 		r.Get("/console/dashboard", serveIndex)
 		r.Get("/console/assets", serveIndex)
 		r.Get("/console/agents", serveIndex)
+ r.Get("/console/operations/*", serveIndex)
 		r.Get("/console/settings", serveIndex)
 		r.Get("/console/settings/organization", serveIndex)
 		r.Get("/assets/*", func(w http.ResponseWriter, r *http.Request) {

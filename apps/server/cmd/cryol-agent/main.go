@@ -22,6 +22,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+"regexp"
 	"strings"
 	"syscall"
 	"time"
@@ -36,6 +37,7 @@ type identity struct {
 	InstallationID string `json:"installationId"`
 	Credential     string `json:"credential"`
 	Server         string `json:"server"`
+ Organization string `json:"organization,omitempty"`
 }
 
 type httpFailure int
@@ -73,6 +75,7 @@ func runInventory(ctx context.Context, log *slog.Logger, args []string) error {
 func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []string, suppliedToken []byte) error {
 	fs := flag.NewFlagSet("cryol-agent", flag.ContinueOnError)
 	server := fs.String("server", "", "Cryol HTTPS server origin")
+ organization:=fs.String("organization","","Cryol organization slug; empty uses default")
 	caFile := fs.String("ca", "", "PEM file for an internal certificate authority")
 	stateDir := fs.String("state-dir", "", "dedicated service-account state directory")
 	localHTTP := fs.Bool("local-http", false, "allow HTTP only for a same-machine loopback test")
@@ -116,7 +119,130 @@ func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []st
 			return dialer.DialContext(ctx, network, address)
 		}
 	}
-	if err := os.MkdirAll(*stateDir, 0700); err != nil {
+	if *organization!="" && !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"math/rand/v2"
+	"net"
+	"net/http"
+	"net/http/httptrace"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/cryol/cryol-asset-management/apps/server/internal/inventory"
+	"golang.org/x/term"
+)
+
+var version = "dev"
+
+type identity struct {
+	InstallationID string `json:"installationId"`
+	Credential     string `json:"credential"`
+	Server         string `json:"server"`
+ Organization string `json:"organization,omitempty"`
+}
+
+type httpFailure int
+
+func (failure httpFailure) Error() string {
+	return fmt.Sprintf("inventory server returned HTTP %d", failure)
+}
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, log, os.Args[1:]); err != nil && !errors.Is(err, context.Canceled) {
+		log.Error("agent stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, log *slog.Logger, args []string) error {
+	if len(args) > 0 {
+		if args[0] == "check-connection" {
+			return checkConnectionCommand(ctx, args[1:], os.Stdout)
+		}
+		if handled, err := platformCommand(ctx, log, args); handled {
+			return err
+		}
+	}
+	return runInventory(ctx, log, args)
+}
+
+func runInventory(ctx context.Context, log *slog.Logger, args []string) error {
+	return runInventoryWithEnrollment(ctx, log, args, nil)
+}
+
+func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []string, suppliedToken []byte) error {
+	fs := flag.NewFlagSet("cryol-agent", flag.ContinueOnError)
+	server := fs.String("server", "", "Cryol HTTPS server origin")
+ organization:=fs.String("organization","","Cryol organization slug; empty uses default")
+	caFile := fs.String("ca", "", "PEM file for an internal certificate authority")
+	stateDir := fs.String("state-dir", "", "dedicated service-account state directory")
+	localHTTP := fs.Bool("local-http", false, "allow HTTP only for a same-machine loopback test")
+	showToken := fs.Bool("show-token", false, "show enrollment input in an interactive console")
+	interval := fs.Duration("interval", 24*time.Hour, "inventory scan interval")
+	if len(args) == 0 {
+		return errors.New("usage: cryol-agent setup|enroll|scan|run -server https://HOST -state-dir DIR [-ca file]")
+	}
+	mode := args[0]
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if (mode != "setup" && mode != "enroll" && mode != "scan" && mode != "run") || fs.NArg() != 0 || *stateDir == "" || *interval < time.Minute {
+		return errors.New("choose setup, enroll, scan or run, provide -state-dir and use a scan interval of at least one minute")
+	}
+	origin, err := parseServerOrigin(*server, *localHTTP)
+	if err != nil {
+		return err
+	}
+	base := strings.TrimSuffix(origin.String(), "/")
+	client, err := newClient(*caFile)
+	if err != nil {
+		return err
+	}
+	if origin.Scheme == "http" {
+		transport := client.Transport.(*http.Transport)
+		dialer := &net.Dialer{Timeout: 10 * time.Second}
+		transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(address)
+			if err != nil || !inventory.IsLoopbackHost(host) {
+				return nil, errors.New("local HTTP destination is not loopback")
+			}
+			if host == "localhost" {
+				for _, ip := range []string{"127.0.0.1", "::1"} {
+					if conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip, port)); err == nil {
+						return conn, nil
+					}
+				}
+				return nil, errors.New("Cryol is not reachable on localhost")
+			}
+			return dialer.DialContext(ctx, network, address)
+		}
+	}
+	).MatchString(*organization) { return errors.New("invalid organization slug") }
+ client.Transport=organizationTransport{base:client.Transport,slug:*organization}
+ if err := os.MkdirAll(*stateDir, 0700); err != nil {
 		return err
 	}
 	info, err := os.Stat(*stateDir)
@@ -156,7 +282,7 @@ func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []st
 			return errors.New("enter a valid token generated by the Cryol console")
 		}
 		defer clear(token)
-		id := identity{InstallationID: inventory.NewID(), Server: base}
+		id := identity{InstallationID: inventory.NewID(), Server: base,Organization:*organization}
 		request, _ := json.Marshal(map[string]string{"installationId": id.InstallationID})
 		body, err := post(ctx, client, base, "enroll", string(bytes.TrimSpace(token)), request)
 		if err != nil {
@@ -181,7 +307,7 @@ func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []st
 		readErr = nil
 	}
 	var id identity
-	if readErr != nil || json.Unmarshal(raw, &id) != nil || id.Server != base || len(id.Credential) != 43 {
+	if readErr != nil || json.Unmarshal(raw, &id) != nil || id.Server != base || id.Organization != *organization || len(id.Credential) != 43 {
 		return errors.New("enroll this state directory with the same server before scanning")
 	}
 	scan := func() error { return syncInventory(ctx, client, id, *stateDir) }
@@ -462,4 +588,11 @@ func collect(ctx context.Context) (inventory.Snapshot, error) {
 	collectPlatform(ctx, &s)
 	s.ScannedAt = time.Now().UTC()
 	return s, s.Validate(s.ScannedAt)
+}
+
+type organizationTransport struct {base http.RoundTripper;slug string}
+func(t organizationTransport) RoundTrip(r *http.Request)(*http.Response,error){
+ copy:=r.Clone(r.Context())
+ if t.slug!="" {copy.Header.Set("X-Cryol-Organization",t.slug)}
+ return t.base.RoundTrip(copy)
 }

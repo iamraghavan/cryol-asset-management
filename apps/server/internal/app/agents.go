@@ -202,7 +202,7 @@ WHERE token_digest=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires
 		if err := tx.QueryRow(ctx, "INSERT INTO inventory_device DEFAULT VALUES RETURNING id::text").Scan(&device); err != nil {
 			return err
 		}
-		tag, err = tx.Exec(ctx, `INSERT INTO endpoint_agent(id,device_id,token_digest) VALUES ($1,$2,$3) ON CONFLICT (id) DO NOTHING`, id, device, digest[:])
+		tag, err = tx.Exec(ctx, `INSERT INTO endpoint_agent(id,device_id,token_digest) VALUES ($1,$2,$3) ON CONFLICT (organization_id,id) DO NOTHING`, id, device, digest[:])
 		if err != nil {
 			return err
 		}

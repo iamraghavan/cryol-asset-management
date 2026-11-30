@@ -32,7 +32,7 @@ func RecoverAdministrator(ctx context.Context, pool *pgxpool.Pool, username stri
 		if err := tx.QueryRow(ctx, `
 INSERT INTO app_user (username, password_salt, password_digest)
 VALUES ($1,$2,$3)
-ON CONFLICT (username) DO UPDATE SET
+ON CONFLICT (organization_id,username) DO UPDATE SET
     password_salt=EXCLUDED.password_salt,
     password_digest=EXCLUDED.password_digest,
     active=true

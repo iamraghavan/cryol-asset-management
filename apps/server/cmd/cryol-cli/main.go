@@ -9,6 +9,10 @@ import (
 	"os"
 	"os/signal"
 	"time"
+"strings"
+"regexp"
+"unicode/utf8"
+"github.com/jackc/pgx/v5"
 
 	"github.com/cryol/cryol-asset-management/apps/server/internal/auth"
 	"github.com/cryol/cryol-asset-management/apps/server/internal/config"
@@ -31,7 +35,8 @@ func run(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "setup" {
 		return runSetup(ctx, args[1:])
 	}
-	if !(len(args) == 1 && (args[0] == "migrate" || args[0] == "schema-check")) && !(len(args) == 2 && (args[0] == "bootstrap-admin" || args[0] == "recover-admin")) {
+	if len(args)>0 && args[0]=="organization-create" {return createOrganization(ctx,args[1:])}
+ if !(len(args) == 1 && (args[0] == "migrate" || args[0] == "schema-check")) && !(len(args) == 2 && (args[0] == "bootstrap-admin" || args[0] == "recover-admin")) {
 		return errors.New("usage: cryol-cli setup [--write-env PATH] [--restore BACKUP] | migrate | schema-check | bootstrap-admin USERNAME | recover-admin USERNAME")
 	}
 	cfg, err := config.Load()
@@ -41,6 +46,10 @@ func run(ctx context.Context, args []string) error {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	pool, err := database.Open(ctx, cfg.DatabaseURL)
+ if id:=os.Getenv("CRYOL_ORGANIZATION_ID");id!="" && err==nil && args[0]!="migrate" {
+ pool.Close()
+ pool,err=database.OpenOrganization(ctx,cfg.DatabaseURL,id)
+ }
 	if err != nil {
 		return err
 	}
@@ -89,4 +98,29 @@ func readAdminPassword() ([]byte, error) {
 		return nil, errors.New("passwords differ")
 	}
 	return password, nil
+}
+
+func createOrganization(ctx context.Context,args []string) error {
+ if len(args)!=3 || !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`).MatchString(args[0]) || args[0]=="default" || strings.TrimSpace(args[1])=="" || len(args[1])>200 {
+ return errors.New("usage: cryol-cli organization-create SLUG NAME ADMIN_USERNAME")
+ }
+ password,err:=readAdminPassword()
+ if err!=nil {return err};defer clear(password)
+ if !utf8.Valid(password) || utf8.RuneCount(password)<15 || len(password)>1024 {return errors.New("administrator password must contain at least 15 characters and at most 1024 bytes")}
+ cfg,err:=config.Load();if err!=nil{return err}
+ root,err:=database.Open(ctx,cfg.DatabaseURL);if err!=nil{return err};defer root.Close()
+ if err:=database.Check(ctx,root);err!=nil{return err}
+ var id string
+ if err:=root.QueryRow(ctx,"SELECT gen_random_uuid()::text").Scan(&id);err!=nil{return err}
+ pool,err:=database.OpenOrganization(ctx,cfg.DatabaseURL,id);if err!=nil{return err};defer pool.Close()
+ err=pgx.BeginFunc(ctx,pool,func(tx pgx.Tx)error{
+ if _,err:=tx.Exec(ctx,"INSERT INTO organization(id,slug,name) VALUES($1,$2,$3)",id,args[0],strings.TrimSpace(args[1]));err!=nil{return err}
+ if _,err:=tx.Exec(ctx,"INSERT INTO agent_policy DEFAULT VALUES");err!=nil{return err}
+ _,err:=tx.Exec(ctx,"INSERT INTO organization_profile(name) VALUES($1)",strings.TrimSpace(args[1]))
+ return err
+ })
+ if err!=nil{return err}
+ fmt.Fprintf(os.Stderr,"Organization created: %s. Configure CRYOL_ORGANIZATIONS_FILE with this id and slug %s.\n",id,args[0])
+ if err:=auth.Bootstrap(ctx,pool,args[2],password);err!=nil{return fmt.Errorf("organization created but administrator bootstrap failed; use CRYOL_ORGANIZATION_ID=%s to retry bootstrap-admin: %w",id,err)}
+ return nil
 }
