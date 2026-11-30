@@ -166,7 +166,11 @@ func writeOperation(w http.ResponseWriter,r *http.Request,pool *pgxpool.Pool,kin
 					if err:=tx.QueryRow(r.Context(),"SELECT asset_id::text FROM asset_assignment WHERE id=$1",id).Scan(&asset);err!=nil{return err}
 					if _,err:=tx.Exec(r.Context(),"SELECT id FROM asset WHERE id=$1 FOR UPDATE",asset);err!=nil{return err}
 					query="UPDATE asset_assignment SET returned_at=now() WHERE id=$1 AND returned_at IS NULL RETURNING id::text";args=[]any{id}
-					if _,err:=tx.Exec(r.Context(),"UPDATE asset SET lifecycle_state='available',revision=revision+1 WHERE id=$1 AND lifecycle_state='in_use'",asset);err!=nil{return err}
+					changed,err:=tx.Exec(r.Context(),"UPDATE asset SET lifecycle_state='available',revision=revision+1 WHERE id=$1 AND lifecycle_state='in_use'",asset)
+					if err!=nil{return err}
+					if changed.RowsAffected()>0 {
+						if _,err:=tx.Exec(r.Context(),"INSERT INTO asset_lifecycle_event(asset_id,actor_id,previous_state,state,reason) VALUES($1,$2,'in_use','available','Recorded return')",asset,user.ID);err!=nil{return err}
+					}
 				} else {
 					query="UPDATE license_allocation SET released_at=now() WHERE id=$1 AND released_at IS NULL RETURNING id::text";args=[]any{id}
 				}
@@ -182,6 +186,7 @@ func writeOperation(w http.ResponseWriter,r *http.Request,pool *pgxpool.Pool,kin
 					if !available{return operationRule("Only available, active assets can be assigned.")}
 					query="INSERT INTO asset_assignment(asset_id,employee_id,notes) VALUES($1,$2,$3) RETURNING id::text";args=[]any{input.AssetID,input.EmployeeID,input.Notes}
 					if _,err:=tx.Exec(r.Context(),"UPDATE asset SET lifecycle_state='in_use',revision=revision+1 WHERE id=$1",input.AssetID);err!=nil{return err}
+					if _,err:=tx.Exec(r.Context(),"INSERT INTO asset_lifecycle_event(asset_id,actor_id,previous_state,state,reason) VALUES($1,$2,'available','in_use',$3)",input.AssetID,user.ID,"Assigned to employee "+input.EmployeeID);err!=nil{return err}
 				} else {
 					if !validOperationID(input.LicenseID){return operationRule("Choose a license.")}
 					var seats,used int

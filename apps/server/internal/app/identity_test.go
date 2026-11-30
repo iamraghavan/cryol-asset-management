@@ -107,6 +107,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 		t.Fatalf("asset history missing: %s", result.Body)
 	}
 	testDashboardFeatures(t, call)
+	testBusinessOperations(t, handler, call, cookie)
 	if _, err := pool.Exec(ctx, "DELETE FROM role_permission WHERE permission_code='assets.update'"); err != nil {
 		t.Fatal(err)
 	}
@@ -135,6 +136,8 @@ func TestIdentityAndOrganization(t *testing.T) {
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE event='organization.profile.updated'").Scan(&events); err != nil || events != 1 {
 		t.Fatalf("expected one audited update, got %d (%v)", events, err)
 	}
+	var beforeRecoveryUsers int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM app_user").Scan(&beforeRecoveryUsers); err != nil { t.Fatal(err) }
 	// Recovery must work after bootstrap without discarding application data.
 	newPassword := "new recovery test passphrase"
 	if err := auth.RecoverAdministrator(ctx, pool, "test-admin", []byte("short")); err == nil {
@@ -176,7 +179,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 		t.Fatalf("recovered account is not an administrator: %+v (%v)", adminUser, err)
 	}
 	var userCount, recoveryEvents int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM app_user").Scan(&userCount); err != nil || userCount != 2 {
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM app_user").Scan(&userCount); err != nil || userCount != beforeRecoveryUsers+1 {
 		t.Fatalf("existing accounts were not preserved: %d (%v)", userCount, err)
 	}
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE event='administrator.recovered'").Scan(&recoveryEvents); err != nil || recoveryEvents != 2 {
@@ -253,6 +256,30 @@ func testAgentInventory(t *testing.T, handler http.Handler, console func(string,
 	software := console("GET", "/agents/"+id+"/inventory?part=software", "", "", 200).Body.String()
 	if !strings.Contains(software, "Cryol test package") {
 		t.Fatalf("last complete software missing: %s", software)
+	}
+	snapshot.RunID = inventory.NewID()
+	snapshot.ScannedAt = time.Now().UTC()
+	snapshot.MemoryBytes = 16 << 30
+	snapshot.Volumes = []inventory.Volume{{Mount: "/", CapacityBytes: 1000, FreeBytes: 800}}
+	snapshot.SoftwareStatus = "complete"
+	snapshot.Software = []inventory.Software{{ID: "cryol-test", Name: "Cryol test package", Version: "2.0", Source: "dpkg"}}
+	send(true, "inventory", agent.Credential, snapshot, 200)
+	if result := console("GET", "/reports/changes", "", "", 200); !strings.Contains(result.Body.String(), `"hardwareChanged":true`) || !strings.Contains(result.Body.String(), `"softwareChanged":true`) {
+		t.Fatalf("inventory changes were not detected: %s", result.Body)
+	}
+	snapshot.RunID = inventory.NewID()
+	snapshot.ScannedAt = time.Now().UTC()
+	snapshot.Volumes[0].FreeBytes = 700
+	send(true, "inventory", agent.Credential, snapshot, 200)
+	var changes struct{ Items []json.RawMessage }
+	if err := json.Unmarshal(console("GET", "/reports/changes", "", "", 200).Body.Bytes(), &changes); err != nil || len(changes.Items) != 1 {
+		t.Fatalf("free-space fluctuation produced a component change: %s (%v)", changes.Items, err)
+	}
+	if result := console("GET", "/reports/software?q=Cryol", "", "", 200); !strings.Contains(result.Body.String(), "2.0") {
+		t.Fatal("software report did not include the latest complete scan")
+	}
+	if result := console("GET", "/reports/hardware", "", "", 200); !strings.Contains(result.Body.String(), "17179869184") {
+		t.Fatal("hardware report is missing physical memory")
 	}
 	console("PUT", "/agents/"+id+"/asset", `{"assetId":"`+assetID+`"}`, "", 200)
 	var summary struct{ Total, Online, Offline, Revoked int }
