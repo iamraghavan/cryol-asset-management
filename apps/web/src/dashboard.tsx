@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpRight, Boxes, CircleAlert, Monitor, Plus, RefreshCw, Tag } from 'lucide-react'
 import { lazy, Suspense } from 'react'
 import type { ReactNode } from 'react'
 const InventoryChart = lazy(() => import('./components/inventory-chart'))
 import { Link } from 'react-router'
+import { MaintenanceOverview } from './maintenance-overview'
 import { request } from './lib/api'
 import { dashboardKey } from './lib/inventory'
 
@@ -18,6 +19,7 @@ type EndpointSummary = {
   osCounts: Record<string, number>
 }
 export function Dashboard({ user }: { user: { username: string; permissions: string[] } }) {
+  const client = useQueryClient()
   const canAssets = user.permissions.includes('assets.read')
   const canAgents = user.permissions.includes('agents.read')
   const canProfile = user.permissions.includes('settings.read')
@@ -44,6 +46,7 @@ export function Dashboard({ user }: { user: { username: string; permissions: str
   const activeEndpoints = (fleet?.online ?? 0) + (fleet?.offline ?? 0)
   const updated = Math.max(assets.dataUpdatedAt, endpoints.dataUpdatedAt)
   const refresh = () => {
+    if (user.permissions.includes('maintenance.read')) void client.invalidateQueries({ queryKey: ['maintenance'] })
     if (canAssets) void assets.refetch()
     if (canAgents) void endpoints.refetch()
     if (user.permissions.includes('people.read') || user.permissions.includes('licenses.read')) void business.refetch()
@@ -118,6 +121,7 @@ export function Dashboard({ user }: { user: { username: string; permissions: str
       </div>
       <div className="row-actions panel-links">{user.permissions.includes('people.read') && <Link to="/console/operations/employees">Manage employees</Link>}{user.permissions.includes('licenses.read') && <Link to="/console/operations/licenses">Review licenses</Link>}</div>
     </section>}
+    {user.permissions.includes('maintenance.read') && <MaintenanceOverview />}
     <footer className="dashboard-footer">{canAssets && <Link to="/console/assets">Open asset registry</Link>}<span>{updated ? 'Updated ' + new Date(updated).toLocaleTimeString() + ' · Refreshes every minute' : 'Inventory updates appear here after records are added.'}</span></footer>
     {!canProfile && !canAssets && !canAgents && <p>Your account has no dashboard modules enabled.</p>}
   </div>

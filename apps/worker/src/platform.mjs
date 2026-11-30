@@ -11,7 +11,7 @@ export const organizationSchema = z.object({
 export function scopedPool(databaseURL, organizationID) {
   identifier.parse(organizationID)
   return new pg.Pool({
-    connectionString: databaseURL, max: 3, connectionTimeoutMillis: 3000,
+    connectionString: databaseURL, max: 1, connectionTimeoutMillis: 3000,
     statement_timeout: 10000, options: '-c cryol.organization_id=' + organizationID,
   })
 }

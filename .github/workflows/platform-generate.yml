@@ -61,3 +61,5 @@ jobs:
 # Refresh dependency normalization after importing the Redis client.
 
 # Normalize maintenance handlers after introducing schema 10.
+
+# Normalize final aggregate handler and verified upgrade test.

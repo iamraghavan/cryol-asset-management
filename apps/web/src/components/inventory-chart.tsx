@@ -6,7 +6,7 @@ import { SVGRenderer } from 'echarts/renderers'
 
 use([BarChart, AriaComponent, GridComponent, SVGRenderer])
 
-export default function InventoryChart({ title, rows }: { title: string; rows: { name: string; value: number }[] }) {
+export default function InventoryChart({ title, rows, valueLabel = 'Endpoints' }: { title: string; valueLabel?: string; rows: { name: string; value: number }[] }) {
   const element = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!element.current || typeof ResizeObserver === 'undefined' || !rows.length) return
@@ -27,7 +27,7 @@ export default function InventoryChart({ title, rows }: { title: string; rows: {
     <figcaption>{title}</figcaption>
     <div className="inventory-chart-plot" ref={element} aria-hidden="true" />
     <details><summary>View chart data</summary>
-      <table><caption>{title}</caption><thead><tr><th scope="col">Platform</th><th scope="col">Endpoints</th></tr></thead>
+      <table><caption>{title}</caption><thead><tr><th scope="col">Platform</th><th scope="col">{valueLabel}</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.name}><th scope="row">{row.name}</th><td>{row.value}</td></tr>)}</tbody>
       </table>
     </details>

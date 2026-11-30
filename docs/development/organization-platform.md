@@ -38,13 +38,17 @@ The legacy Windows NSIS installer is for the default organization. Use a downloa
 ZIP launcher for additional organizations. An existing endpoint state directory cannot silently change
 its origin or organization. Existing agents without a slug continue in default.
 
-## Remaining implementation
+## Maintenance platform
 
-- PostgreSQL durable outbox and tenant-bound BullMQ worker.
-- sqlc-generated maintenance query functions.
-- Work orders, skills/certifications, storerooms/spares/stock ledger, logical asset hierarchy,
-  financial/warranty fields, condition assessment and maintenance schedules.
-- Tenant-specific browser, cache and queue tests as those components land.
+Schema 10 and the Maintenance workspace add work orders, qualification expiry checks, storerooms,
+stock movements, asset hierarchy/financial/warranty/specification records, plans and condition readings.
+PostgreSQL durable outbox events are processed by organization-bound Redis/BullMQ queues with
+idempotency, retries and lost-job reconciliation. The dashboard uses a sqlc-generated aggregate query.
+See docs/operations/maintenance.md for operation and scope limits.
+
+Automated checks cover tenant switching, responsive maintenance forms, inventory and qualification
+rules, OIDC verification/replay, cache isolation/fallback, and background job tenant boundaries.
+Provider-specific SSO credentials and trusted certificates still require operator configuration.
 
 The browser selector now reloads the document to create a fresh QueryClient on organization changes.
 Zustand contains only organization/sidebar preferences. ECharts provides endpoint platform analytics.

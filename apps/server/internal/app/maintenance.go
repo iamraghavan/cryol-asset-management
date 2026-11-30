@@ -12,21 +12,22 @@ import (
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5"
+	"github.com/cryol/cryol-asset-management/apps/server/internal/database/dbsql"
+"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type maintenanceInput struct {
-	Name, Code, ParentID, AssetID, PartID, LocationID, TechnicianID, EmployeeID, Skill, Certificate, ExpiresOn    string
-	Title, Kind, Priority, Status, RequiredSkill, DueAt, Notes, Currency, WarrantyUntil, SKU              string
-	StockID, DestinationStockID, WorkOrderID, Reason, IdempotencyKey, Metric, Unit, Direction, ObservedAt string
-	AcquisitionCost, UnitCost, ActualCost, LaborHours                                                     string
-	Specifications                                                                                        map[string]string
-	Revision, IntervalHours, ReorderLevel, Delta                                                          int
-	Storeroom, Critical, Enabled                                                                          bool
-	Threshold                                                                                             *float64
-	Value                                                                                                 float64
+	Name, Code, ParentID, AssetID, PartID, LocationID, TechnicianID, EmployeeID, Skill, Certificate, ExpiresOn string
+	Title, Kind, Priority, Status, RequiredSkill, DueAt, Notes, Currency, WarrantyUntil, SKU                   string
+	StockID, DestinationStockID, WorkOrderID, Reason, IdempotencyKey, Metric, Unit, Direction, ObservedAt      string
+	AcquisitionCost, UnitCost, ActualCost, LaborHours                                                          string
+	Specifications                                                                                             map[string]string
+	Revision, IntervalHours, ReorderLevel, Delta                                                               int
+	Storeroom, Critical, Enabled                                                                               bool
+	Threshold                                                                                                  *float64
+	Value                                                                                                      float64
 }
 
 var moneyPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,2})?$`)
@@ -35,21 +36,42 @@ var skillPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._:-]{0,63}$`)
 func MountMaintenance(r chi.Router, pool *pgxpool.Pool) {
 	r.Group(func(r chi.Router) {
 		r.Use(http.NewCrossOriginProtection().Handler)
-		for _, kind := range []string{"locations", "qualifications", "asset-details", "work-orders", "parts", "stock", "plans", "notifications", "movements","jobs"} {
+ r.Get("/api/v1/maintenance/summary",func(w http.ResponseWriter,r *http.Request){
+ if _,ok:=authorize(w,r,pool,"maintenance.read");!ok{return}
+ summary,err:=dbsql.New(pool).MaintenanceSummary(r.Context())
+ if err!=nil {operationFailure(w,r,err);return}
+ reply(w,200,json.RawMessage(summary))
+ })
+		for _, kind := range []string{"locations", "qualifications", "asset-details", "work-orders", "parts", "stock", "plans", "notifications", "movements", "jobs"} {
 			r.Get("/api/v1/maintenance/"+kind, func(w http.ResponseWriter, r *http.Request) { listMaintenance(w, r, pool, kind) })
-			if kind != "notifications" && kind != "movements" && kind!="jobs" {
+			if kind != "notifications" && kind != "movements" && kind != "jobs" {
 				r.Post("/api/v1/maintenance/"+kind, func(w http.ResponseWriter, r *http.Request) { writeMaintenance(w, r, pool, kind, false) })
 				r.Put("/api/v1/maintenance/"+kind+"/{id}", func(w http.ResponseWriter, r *http.Request) { writeMaintenance(w, r, pool, kind, true) })
 			}
 		}
-		r.Post("/api/v1/maintenance/jobs/{id}/retry",func(w http.ResponseWriter,r *http.Request){
- user,ok:=authorize(w,r,pool,"maintenance.manage");if !ok{return}
- id:=chi.URLParam(r,"id");if !validOperationID(id){fail(w,r,400,"INVALID_ID","Invalid event identifier.");return}
- tag,err:=pool.Exec(r.Context(),`WITH retried AS(UPDATE domain_outbox SET state='pending',last_error='' WHERE id=$1 AND state='failed' RETURNING id)
- INSERT INTO audit_log(actor_id,event) SELECT $2,'maintenance.job.retried:'||id::text FROM retried`,id,user.ID)
- if err!=nil {operationFailure(w,r,err);return};if tag.RowsAffected()==0 {fail(w,r,409,"RETRY_UNAVAILABLE","Only a failed job can be retried.");return};reply(w,200,map[string]string{"status":"pending"})
- })
- r.Post("/api/v1/maintenance/movements", func(w http.ResponseWriter, r *http.Request) { writeMaintenance(w, r, pool, "movements", false) })
+		r.Post("/api/v1/maintenance/jobs/{id}/retry", func(w http.ResponseWriter, r *http.Request) {
+			user, ok := authorize(w, r, pool, "maintenance.manage")
+			if !ok {
+				return
+			}
+			id := chi.URLParam(r, "id")
+			if !validOperationID(id) {
+				fail(w, r, 400, "INVALID_ID", "Invalid event identifier.")
+				return
+			}
+			tag, err := pool.Exec(r.Context(), `WITH retried AS(UPDATE domain_outbox SET state='pending',last_error='' WHERE id=$1 AND state='failed' RETURNING id)
+ INSERT INTO audit_log(actor_id,event) SELECT $2,'maintenance.job.retried:'||id::text FROM retried`, id, user.ID)
+			if err != nil {
+				operationFailure(w, r, err)
+				return
+			}
+			if tag.RowsAffected() == 0 {
+				fail(w, r, 409, "RETRY_UNAVAILABLE", "Only a failed job can be retried.")
+				return
+			}
+			reply(w, 200, map[string]string{"status": "pending"})
+		})
+		r.Post("/api/v1/maintenance/movements", func(w http.ResponseWriter, r *http.Request) { writeMaintenance(w, r, pool, "movements", false) })
 		r.Post("/api/v1/maintenance/plans/{id}/readings", func(w http.ResponseWriter, r *http.Request) { writeMaintenance(w, r, pool, "readings", true) })
 		r.Put("/api/v1/maintenance/notifications/{id}", func(w http.ResponseWriter, r *http.Request) { writeMaintenance(w, r, pool, "notifications", true) })
 	})
@@ -69,8 +91,8 @@ func listMaintenance(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool,
 		return
 	}
 	queries := map[string]string{
-		"jobs":`SELECT jsonb_build_object('id',id,'kind',kind,'state',state,'createdAt',created_at,'attempts',attempts,'lastError',last_error) FROM domain_outbox WHERE strpos(lower(kind||' '||state),lower($1))>0 ORDER BY created_at DESC,id LIMIT 51 OFFSET $2`,
- "locations":      `SELECT jsonb_build_object('id',id,'code',code,'name',name,'parentId',coalesce(parent_id::text,''),'storeroom',storeroom) FROM maintenance_location WHERE strpos(lower(name||' '||code),lower($1))>0 ORDER BY code,id LIMIT 51 OFFSET $2`,
+		"jobs":           `SELECT jsonb_build_object('id',id,'kind',kind,'state',state,'createdAt',created_at,'attempts',attempts,'lastError',last_error) FROM domain_outbox WHERE strpos(lower(kind||' '||state),lower($1))>0 ORDER BY created_at DESC,id LIMIT 51 OFFSET $2`,
+		"locations":      `SELECT jsonb_build_object('id',id,'code',code,'name',name,'parentId',coalesce(parent_id::text,''),'storeroom',storeroom) FROM maintenance_location WHERE strpos(lower(name||' '||code),lower($1))>0 ORDER BY code,id LIMIT 51 OFFSET $2`,
 		"qualifications": `SELECT jsonb_build_object('id',q.id,'employeeId',e.id,'employee',e.name,'skill',skill,'certificate',certificate,'expiresOn',coalesce(to_char(expires_on,'YYYY-MM-DD'),'')) FROM labor_qualification q JOIN employee e ON e.id=q.employee_id WHERE strpos(lower(e.name||' '||skill),lower($1))>0 ORDER BY e.name,skill,q.id LIMIT 51 OFFSET $2`,
 		"asset-details":  `SELECT jsonb_build_object('id',a.id,'assetId',a.id,'asset',a.asset_number||' · '||a.name,'parentId',coalesce(m.parent_asset_id::text,''),'locationId',coalesce(m.location_id::text,''),'technicianId',coalesce(m.technician_id::text,''),'acquisitionCost',m.acquisition_cost::text,'currency',m.currency,'warrantyUntil',coalesce(to_char(m.warranty_until,'YYYY-MM-DD'),''),'specifications',m.specifications) FROM asset_maintenance m JOIN asset a ON a.id=m.asset_id WHERE strpos(lower(a.name||' '||a.asset_number),lower($1))>0 ORDER BY a.asset_number LIMIT 51 OFFSET $2`,
 		"work-orders":    `SELECT jsonb_build_object('id',w.id,'number',w.number,'assetId',w.asset_id,'asset',a.asset_number,'title',w.title,'kind',w.kind,'priority',w.priority,'status',w.status,'technicianId',coalesce(w.technician_id::text,''),'requiredSkill',w.required_skill,'dueAt',coalesce(to_char(w.due_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS"Z"'),''),'notes',w.completion_notes,'laborHours',w.labor_hours::text,'actualCost',w.actual_cost::text,'currency',w.currency,'revision',w.revision) FROM work_order w JOIN asset a ON a.id=w.asset_id WHERE strpos(lower(w.title||' '||a.asset_number||' '||w.status),lower($1))>0 ORDER BY w.created_at DESC,w.id LIMIT 51 OFFSET $2`,
@@ -109,7 +131,7 @@ func writeMaintenance(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool
 	}
 	in.Name = strings.TrimSpace(in.Name)
 	in.Title = strings.TrimSpace(in.Title)
-	for _, value := range []string{in.ParentID, in.AssetID, in.PartID,in.LocationID, in.TechnicianID, in.EmployeeID, in.StockID, in.DestinationStockID, in.WorkOrderID} {
+	for _, value := range []string{in.ParentID, in.AssetID, in.PartID, in.LocationID, in.TechnicianID, in.EmployeeID, in.StockID, in.DestinationStockID, in.WorkOrderID} {
 		if value != "" && !validOperationID(value) {
 			fail(w, r, 422, "INVALID_REFERENCE", "Select a valid related record.")
 			return
@@ -150,11 +172,15 @@ func writeMaintenance(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool
 		switch kind {
 		case "locations":
 			if update && !in.Storeroom {
- var stocked bool
- if err:=tx.QueryRow(ctx,"SELECT EXISTS(SELECT 1 FROM spare_stock WHERE location_id=$1)",id).Scan(&stocked);err!=nil{return err}
- if stocked {return operationRule("A location with stock records must remain a storeroom.")}
- }
- if in.Code == "" || in.Name == "" {
+				var stocked bool
+				if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT 1 FROM spare_stock WHERE location_id=$1)", id).Scan(&stocked); err != nil {
+					return err
+				}
+				if stocked {
+					return operationRule("A location with stock records must remain a storeroom.")
+				}
+			}
+			if in.Code == "" || in.Name == "" {
 				return operationRule("Location code and name are required.")
 			}
 			if update && in.ParentID != "" {
