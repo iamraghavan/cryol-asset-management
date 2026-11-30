@@ -27,7 +27,7 @@ type maintenanceInput struct {
 	Revision, IntervalHours, ReorderLevel, Delta                                                               int
 	Storeroom, Critical, Enabled                                                                               bool
 	Threshold                                                                                                  *float64
-	Value                                                                                                      float64
+	Value                                                                                                      *float64
 }
 
 var moneyPattern = regexp.MustCompile(`^(0|[1-9][0-9]{0,13})(\.[0-9]{1,2})?$`)
@@ -124,6 +124,7 @@ func listMaintenance(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool,
 
 func writeMaintenance(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, kind string, update bool) {
 	permission := "maintenance.manage"
+ if kind=="readings" {permission="conditions.write"}
 	if kind == "stock" || kind == "movements" || kind == "parts" {
 		permission = "stock.manage"
 	}
@@ -499,7 +500,7 @@ func writeStockMovement(ctx context.Context, tx pgx.Tx, id *string, in maintenan
 }
 
 func writeConditionReading(ctx context.Context, tx pgx.Tx, planID string, in maintenanceInput) error {
-	if !validOperationID(in.IdempotencyKey) || math.IsNaN(in.Value) || math.IsInf(in.Value, 0) {
+	if !validOperationID(in.IdempotencyKey) || in.Value==nil || math.IsNaN(*in.Value) || math.IsInf(*in.Value, 0) {
 		return operationRule("Provide a reading UUID and finite measurement.")
 	}
 	observed, err := time.Parse(time.RFC3339, in.ObservedAt)
@@ -516,7 +517,7 @@ func writeConditionReading(ctx context.Context, tx pgx.Tx, planID string, in mai
 	if threshold == nil || unit != in.Unit {
 		return operationRule("Plan has no matching condition metric/unit.")
 	}
-	tag, err := tx.Exec(ctx, "INSERT INTO condition_reading(id,plan_id,value,unit,observed_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", in.IdempotencyKey, planID, in.Value, in.Unit, observed)
+	tag, err := tx.Exec(ctx, "INSERT INTO condition_reading(id,plan_id,value,unit,observed_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING", in.IdempotencyKey, planID, *in.Value, in.Unit, observed)
 	if err != nil {
 		return err
 	}
@@ -530,7 +531,7 @@ func writeConditionReading(ctx context.Context, tx pgx.Tx, planID string, in mai
 		}
 		return nil
 	}
-	triggered := (direction == "above" && in.Value >= *threshold) || (direction == "below" && in.Value <= *threshold)
+	triggered := (direction == "above" && *in.Value >= *threshold) || (direction == "below" && *in.Value <= *threshold)
 	if triggered && (last == nil || time.Since(*last) >= time.Duration(interval)*time.Hour) {
 		if _, err := tx.Exec(ctx, "INSERT INTO domain_outbox(kind,target_id,source_key) VALUES('maintenance.condition',$1,$2)", planID, "condition:"+in.IdempotencyKey); err != nil {
 			return err

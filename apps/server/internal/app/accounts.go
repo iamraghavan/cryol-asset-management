@@ -63,7 +63,7 @@ FROM app_user u WHERE strpos(lower(username),lower($1))>0 ORDER BY username,u.id
 		if !decode(w, r, &input) {
 			return
 		}
-		if input.Active == nil || (input.Role != "system-administrator" && input.Role != "inventory-operator" && input.Role != "inventory-auditor") {
+		if input.Active == nil || !auth.ValidRole(input.Role) {
 			fail(w, r, 422, "INVALID_ROLE", "Choose a built-in role.")
 			return
 		}

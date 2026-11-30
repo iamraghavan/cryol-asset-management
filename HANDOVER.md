@@ -180,7 +180,7 @@ for delivered functionality, access roles, deployment limits and offline operati
 
 ## Organization, SSO and maintenance upgrade
 
-Back up and verify an existing database before migrating to schema 11. The migration preserves existing
+Back up and verify an existing database before migrating to schema 12. The migration preserves existing
 records as the default organization. Runtime database roles must be NOSUPERUSER NOBYPASSRLS
 NOCREATEDB NOCREATEROLE. Provision separate migration/runtime credentials for production.
 

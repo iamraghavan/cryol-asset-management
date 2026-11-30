@@ -1,6 +1,6 @@
 # Maintenance and stock operations
 
-Schema 11 adds organization-scoped locations/storerooms, asset hierarchy and financial/warranty
+Schema 12 adds organization-scoped locations/storerooms, asset hierarchy and financial/warranty
 details, technician qualifications, work orders, spare parts, stock balances and an immutable API ledger.
 Stock quantities are whole units. Record a receipt, issue or transfer; do not edit a balance.
 Each movement requires a client-generated UUID; identical retries are idempotent, conflicting retries fail.
@@ -17,7 +17,7 @@ Manual actual cost excludes spare-part issues; analytics include ledger issues s
 Repair elapsed hours include time on hold; they are elapsed duration, not technician effort.
 
 Plans have an interval and optional metric/threshold/direction/unit. The interval is also the condition
-alert cooldown. Readings require an authenticated maintenance administrator, a UUID, a finite value,
+alert cooldown. Readings require an authenticated maintenance manager or scoped condition-integration account, a UUID, a finite value,
 matching unit and timestamp within the last 24 hours (up to five minutes of clock skew).
 Sensor integrations must authenticate through an approved application integration; there is no public
 anonymous sensor intake. Threshold crossings enqueue corrective work. Interval checks enqueue planned work.
@@ -48,3 +48,19 @@ role owns the application schema but is not a superuser; FORCE RLS applies, alth
 policies. Runtime/service roles should only have required table, sequence and function privileges.
 
 A reviewed [runtime role template](runtime-role.sql) is supplied for production privilege separation.
+
+## Business roles and sensor integration
+
+Maintenance manager can maintain work, qualifications, locations, plans and stock without account/settings
+administration. Stock controller can manage parts, balances and movements while maintenance workflows
+remain read-only. Condition integration has only conditions.write and cannot list assets, employees,
+plans, jobs or maintenance records.
+
+For a sensor connector, provision a condition-integration account with a unique long password and provide
+only its organization slug and approved plan UUIDs. Authenticate POST /api/v1/auth/login using
+X-Cryol-Organization and a standard HTTP cookie jar, then POST measurements to
+/api/v1/maintenance/plans/PLAN_UUID/readings with the same organization header and session cookie.
+Each reading body contains idempotencyKey (UUID), value (number, explicitly required), unit, observedAt
+(RFC3339 timestamp). Sessions last eight hours; renew authentication through the login endpoint.
+Use HTTPS outside loopback and store integration credentials privately. Do not use an administrator
+account for a sensor connector. Disabling the integration account revokes access immediately.

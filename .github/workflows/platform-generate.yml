@@ -67,3 +67,5 @@ jobs:
 # Refresh schema snapshot for work order progress evidence (schema 11).
 
 # Normalize enrollment repair safeguards after the organization-context review.
+
+# Normalize business role and scoped condition integration validation.

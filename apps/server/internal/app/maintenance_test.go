@@ -139,17 +139,30 @@ func testMaintenanceOperations(t *testing.T, a, b *pgxpool.Pool) {
 	if err := a.QueryRow(ctx, "SELECT count(*) FROM work_order WHERE source_event_id=$1", dueEvent).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("duplicate scheduled work orders: %d %v", count, err)
 	}
-	reading := maintenanceInput{IdempotencyKey: movementID(), Value: 90, Unit: "C", ObservedAt: time.Now().UTC().Format(time.RFC3339)}
+	readingValue:=90.0
+ reading := maintenanceInput{IdempotencyKey: movementID(), Value: &readingValue, Unit: "C", ObservedAt: time.Now().UTC().Format(time.RFC3339)}
 	call("POST", "plans/"+plan+"/readings", reading, 200)
 	call("POST", "plans/"+plan+"/readings", reading, 200)
-	reading.Value = 100
+	*reading.Value = 100
 	call("POST", "plans/"+plan+"/readings", reading, 409)
 	reading.IdempotencyKey = movementID()
 	call("POST", "plans/"+plan+"/readings", reading, 200)
 	if err := a.QueryRow(ctx, "SELECT count(*) FROM domain_outbox WHERE kind='maintenance.condition' AND target_id=$1", plan).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("condition cooldown failed: %d %v", count, err)
 	}
-	if _, err := b.Exec(ctx, "INSERT INTO spare_stock(part_id,location_id) VALUES($1,$2)", part, room); err == nil {
+	var adminID string
+ if err:=a.QueryRow(ctx,"SELECT id::text FROM app_user WHERE username='same-admin'").Scan(&adminID);err!=nil {t.Fatal(err)}
+ if _,err:=auth.CreateAccount(ctx,a,"sensor-integration",[]byte("temporary sensor passphrase"),"condition-integration",adminID);err!=nil {t.Fatal(err)}
+ adminToken:=token
+ token,err=auth.Login(ctx,a,"sensor-integration","temporary sensor passphrase","");if err!=nil {t.Fatal(err)}
+ call("GET","plans",maintenanceInput{},403)
+ call("POST","parts",maintenanceInput{SKU:"FORBIDDEN",Name:"Forbidden"},403)
+ reading.IdempotencyKey=movementID()
+ call("POST","plans/"+plan+"/readings",reading,200)
+ reading.Value=nil
+ call("POST","plans/"+plan+"/readings",reading,409)
+ token=adminToken
+ if _, err := b.Exec(ctx, "INSERT INTO spare_stock(part_id,location_id) VALUES($1,$2)", part, room); err == nil {
 		t.Fatal("cross-organization stock references accepted")
 	}
 	var foreign bool

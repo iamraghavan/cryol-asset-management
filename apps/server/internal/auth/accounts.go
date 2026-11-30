@@ -15,7 +15,7 @@ func CreateAccount(ctx context.Context, pool *pgxpool.Pool, username string, pas
 	if !usernameFormat.MatchString(username) || !utf8.Valid(password) || utf8.RuneCount(password) < 15 || len(password) > 1024 {
 		return "", errors.New("use a valid username and a password of at least 15 characters")
 	}
-	if role != "system-administrator" && role != "inventory-operator" && role != "inventory-auditor" {
+	if !ValidRole(role) {
 		return "", errors.New("choose a built-in account role")
 	}
 	salt := make([]byte, 16)
@@ -33,4 +33,13 @@ func CreateAccount(ctx context.Context, pool *pgxpool.Pool, username string, pas
 		return err
 	})
 	return id, err
+}
+
+func ValidRole(role string) bool {
+ switch role {
+ case "system-administrator","inventory-operator","inventory-auditor","maintenance-manager","stock-controller","condition-integration":
+ return true
+ default:
+ return false
+ }
 }

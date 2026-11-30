@@ -7,7 +7,7 @@ addresses trust services criteria. Product features alone do not establish eithe
 
 | Control area | Implemented support / evidence | Operator responsibility and limitations |
 | --- | --- | --- |
-| Identity and access | Tenant-bound sessions, three built-in roles, OIDC issuer/subject provisioning, session revocation, last-administrator guard; identity and organization integration tests | Approve access, perform periodic reviews and joiner/mover/leaver processes; configure IdP MFA and retain approvals |
+| Identity and access | Tenant-bound sessions, scoped inventory, maintenance, stock and sensor-integration roles, OIDC issuer/subject provisioning, session revocation, last-administrator guard; identity and organization integration tests | Approve access, perform periodic reviews and joiner/mover/leaver processes; configure IdP MFA and retain approvals |
 | Organization segregation | FORCE RLS, composite foreign keys, organization-pinned pools, isolated cookies/cache/queues; non-superuser integration and browser tests | Separate runtime and migration roles; restrict direct SQL and registry/secret access; table owners can alter policies |
 | Asset accountability | Asset register, ownership, lifecycle, employee/contractor records, financial/warranty/hierarchy fields, hardware/software change reports | Maintain completeness, reconciliation, physical checks, disposal evidence and business ownership |
 | Change control | Git history, CI Go/vet/tests/builds, Playwright and Windows packaging checks, Goose migrations | Review/approve changes, verify backups before migration, operate rollback and release procedures |

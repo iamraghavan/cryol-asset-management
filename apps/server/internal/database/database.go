@@ -66,7 +66,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 func Check(ctx context.Context, pool *pgxpool.Pool) error {
-	const target = 11
+	const target = 12
 	var current int64
 	err := pool.QueryRow(ctx, "SELECT COALESCE(max(version_id), 0) FROM goose_db_version").Scan(&current)
 	if err != nil {
