@@ -118,7 +118,7 @@ func setupOptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, map[string]any{
-		"origin": origin, "platforms": platforms, "windowsInstaller": installerAvailable && (requestOrganization(r)=="" || requestOrganization(r)=="default"),
+		"origin": origin, "platforms": platforms, "windowsInstaller": installerAvailable && (requestOrganization(r) == "" || requestOrganization(r) == "default"),
 		"windowsInstallerTest": installerAvailable && os.Getenv("CRYOL_WINDOWS_AGENT_INSTALLER_TEST") == "1", "publicCA": caAvailable,
 		"windowsInstallerBundledCA": installerAvailable && os.Getenv("CRYOL_WINDOWS_AGENT_INSTALLER_BUNDLED_CA") == "1",
 	})
@@ -151,7 +151,10 @@ func openWindowsInstaller() (*os.File, error) {
 }
 
 func serveWindowsInstaller(w http.ResponseWriter, r *http.Request) {
- if slug:=requestOrganization(r);slug!="" && slug!="default" {fail(w,r,409,"ORGANIZATION_BUNDLE_REQUIRED","Download the Windows service ZIP from this organization to carry its enrollment context.");return}
+	if slug := requestOrganization(r); slug != "" && slug != "default" {
+		fail(w, r, 409, "ORGANIZATION_BUNDLE_REQUIRED", "Download the Windows service ZIP from this organization to carry its enrollment context.")
+		return
+	}
 	origin, ok := setupOrigin(r)
 	if !ok || !strings.HasPrefix(origin, "https://") {
 		fail(w, r, 409, "SETUP_ORIGIN_UNAVAILABLE", "Configure the endpoint-facing HTTPS server before downloading the installer.")

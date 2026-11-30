@@ -80,6 +80,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		app.MountAssets(r, pool)
 		app.MountAgents(r, pool)
 		app.MountOperations(r, pool)
+ app.MountMaintenance(r,pool)
  })
  })
  })

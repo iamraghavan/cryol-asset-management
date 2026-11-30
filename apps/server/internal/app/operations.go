@@ -15,7 +15,7 @@ import (
 
 type operationInput struct {
 	Name, Code, Email, DepartmentID, Product, Vendor, Reference, ExpiresOn string
-	Notes, AssetID, EmployeeID, LicenseID, State                           string
+	Notes, AssetID, EmployeeID, LicenseID, State, EmploymentType                           string
 	Seats                                                                  int
 	Active                                                                 *bool
 }
@@ -130,7 +130,7 @@ func listOperations(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 	}
 	queries := map[string]string{
 		"departments": `SELECT jsonb_build_object('id',id,'name',name,'code',code) FROM department WHERE strpos(lower(name||' '||code),lower($1))>0 ORDER BY name,id LIMIT 51 OFFSET $2`,
-		"employees":   `SELECT jsonb_build_object('id',e.id,'name',e.name,'code',e.employee_number,'email',e.email,'active',e.active,'departmentId',coalesce(d.id::text,''),'department',coalesce(d.name,'')) FROM employee e LEFT JOIN department d ON d.id=e.department_id WHERE strpos(lower(e.name||' '||e.employee_number),lower($1))>0 ORDER BY e.name,e.id LIMIT 51 OFFSET $2`,
+		"employees":   `SELECT jsonb_build_object('id',e.id,'name',e.name,'code',e.employee_number,'email',e.email,'active',e.active,'employmentType',e.employment_type,'departmentId',coalesce(d.id::text,''),'department',coalesce(d.name,'')) FROM employee e LEFT JOIN department d ON d.id=e.department_id WHERE strpos(lower(e.name||' '||e.employee_number),lower($1))>0 ORDER BY e.name,e.id LIMIT 51 OFFSET $2`,
 		"licenses":    `SELECT jsonb_build_object('id',l.id,'product',l.product,'vendor',l.vendor,'reference',l.entitlement_reference,'seats',l.seats,'allocated',(SELECT count(*) FROM license_allocation WHERE license_id=l.id AND released_at IS NULL),'expiresOn',coalesce(to_char(l.expires_on,'YYYY-MM-DD'),''),'notes',l.notes) FROM software_license l WHERE strpos(lower(l.product||' '||l.vendor),lower($1))>0 ORDER BY l.product,l.id LIMIT 51 OFFSET $2`,
 		"assignments": `SELECT jsonb_build_object('id',x.id,'asset',a.asset_number||' · '||a.name,'assetId',a.id,'employee',e.name,'employeeId',e.id,'assignedAt',x.assigned_at,'returnedAt',x.returned_at,'notes',x.notes) FROM asset_assignment x JOIN asset a ON a.id=x.asset_id JOIN employee e ON e.id=x.employee_id WHERE strpos(lower(a.asset_number||' '||a.name||' '||e.name),lower($1))>0 ORDER BY x.assigned_at DESC,x.id LIMIT 51 OFFSET $2`,
 		"allocations": `SELECT jsonb_build_object('id',x.id,'product',l.product,'employee',e.name,'assignedAt',x.assigned_at,'releasedAt',x.released_at) FROM license_allocation x JOIN software_license l ON l.id=x.license_id JOIN employee e ON e.id=x.employee_id WHERE strpos(lower(l.product||' '||e.name),lower($1))>0 ORDER BY x.assigned_at DESC,x.id LIMIT 51 OFFSET $2`,
@@ -166,6 +166,7 @@ func writeOperation(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 		return
 	}
 	err := pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
+ if _,err:=tx.Exec(r.Context(),"SELECT id FROM organization WHERE id=cryol_organization_id() FOR UPDATE");err!=nil{return err}
 		query := ""
 		var args []any
 		switch kind {
@@ -193,7 +194,9 @@ func writeOperation(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 					return err
 				}
 			}
-			active := true
+			if input.EmploymentType=="" {input.EmploymentType="employee"}
+ if input.EmploymentType!="employee" && input.EmploymentType!="contractor" {return operationRule("Choose employee or contractor.")}
+ active := true
 			if input.Active != nil {
 				active = *input.Active
 			}
@@ -203,18 +206,18 @@ func writeOperation(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, 
 				}
 				if !active {
 					var owned bool
-					if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM asset_assignment WHERE employee_id=$1 AND returned_at IS NULL) OR EXISTS(SELECT 1 FROM license_allocation WHERE employee_id=$1 AND released_at IS NULL)", id).Scan(&owned); err != nil {
+					if err := tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM asset_assignment WHERE employee_id=$1 AND returned_at IS NULL) OR EXISTS(SELECT 1 FROM license_allocation WHERE employee_id=$1 AND released_at IS NULL) OR EXISTS(SELECT 1 FROM work_order WHERE technician_id=$1 AND status NOT IN ('completed','cancelled'))", id).Scan(&owned); err != nil {
 						return err
 					}
 					if owned {
-						return operationRule("Return assigned assets and release license seats before deactivating this employee.")
+						return operationRule("Return assets, release license seats and reassign open work orders before deactivating this employee.")
 					}
 				}
-				query = "UPDATE employee SET name=$1,employee_number=$2,email=$3,department_id=$4,active=$5 WHERE id=$6 RETURNING id::text"
-				args = []any{input.Name, input.Code, input.Email, department, active, id}
+				query = "UPDATE employee SET name=$1,employee_number=$2,email=$3,department_id=$4,active=$5,employment_type=$7 WHERE id=$6 RETURNING id::text"
+				args = []any{input.Name, input.Code, input.Email, department, active, id,input.EmploymentType}
 			} else {
-				query = "INSERT INTO employee(name,employee_number,email,department_id,active) VALUES($1,$2,$3,$4,$5) RETURNING id::text"
-				args = []any{input.Name, input.Code, input.Email, department, active}
+				query = "INSERT INTO employee(name,employee_number,email,department_id,active,employment_type) VALUES($1,$2,$3,$4,$5,$6) RETURNING id::text"
+				args = []any{input.Name, input.Code, input.Email, department, active,input.EmploymentType}
 			}
 		case "licenses":
 			expires, valid := optionalAssetDate(input.ExpiresOn)
@@ -350,6 +353,7 @@ func changeLifecycle(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool)
 		return
 	}
 	err := pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
+ if _,err:=tx.Exec(r.Context(),"SELECT id FROM organization WHERE id=cryol_organization_id() FOR UPDATE");err!=nil{return err}
 		var previous string
 		if err := tx.QueryRow(r.Context(), "SELECT lifecycle_state FROM asset WHERE id=$1 AND archived_at IS NULL FOR UPDATE", id).Scan(&previous); err != nil {
 			return err
@@ -371,7 +375,12 @@ func changeLifecycle(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool)
 		if (input.State == "available" && assigned) || (input.State == "in_use" && !assigned) {
 			return operationRule("Return or assign the asset before changing its ownership state.")
 		}
-		if input.State == "retired" {
+		if input.State=="retired" || input.State=="disposed" {
+ var open bool
+ if err:=tx.QueryRow(r.Context(),"SELECT EXISTS(SELECT 1 FROM work_order WHERE asset_id=$1 AND status NOT IN ('completed','cancelled'))",id).Scan(&open);err!=nil{return err}
+ if open {return operationRule("Complete or cancel open work orders before retiring this asset.")}
+ }
+ if input.State == "retired" {
 			if _, err := tx.Exec(r.Context(), "UPDATE asset_assignment SET returned_at=now() WHERE asset_id=$1 AND returned_at IS NULL", id); err != nil {
 				return err
 			}
