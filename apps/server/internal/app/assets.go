@@ -123,7 +123,8 @@ func readAssetID(w http.ResponseWriter, r *http.Request) (pgtype.UUID, bool) {
 }
 
 func assetDetails(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) {
-	if _, ok := authorize(w, r, pool, "assets.read"); !ok {
+	user, allowed := authorize(w, r, pool, "assets.read")
+	if !allowed {
 		return
 	}
 	id, ok := readAssetID(w, r)
@@ -159,10 +160,32 @@ ORDER BY id DESC LIMIT 25`, item.ID)
 		fail(w, r, 503, "ASSETS_UNAVAILABLE", "Asset history is temporarily unavailable.")
 		return
 	}
+	type owner struct {
+		EmployeeID string `json:"employeeId"`
+		EmployeeName string `json:"employeeName"`
+		EmployeeNumber string `json:"employeeNumber"`
+		Department string `json:"department"`
+		AssignedAt time.Time `json:"assignedAt"`
+	}
+	var ownership *owner
+	if user.Can("people.read") {
+		var current owner
+		err := pool.QueryRow(r.Context(), `SELECT e.id::text,e.name,e.employee_number,coalesce(d.name,''),x.assigned_at
+FROM asset_assignment x JOIN employee e ON e.id=x.employee_id LEFT JOIN department d ON d.id=e.department_id
+WHERE x.asset_id=$1 AND x.returned_at IS NULL`, item.ID).
+			Scan(&current.EmployeeID,&current.EmployeeName,&current.EmployeeNumber,&current.Department,&current.AssignedAt)
+		if err == nil {
+			ownership = &current
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			fail(w,r,503,"OWNERSHIP_UNAVAILABLE","Current ownership is temporarily unavailable.")
+			return
+		}
+	}
 	reply(w, 200, struct {
 		assetRecord
 		History []activity `json:"history"`
-	}{item, events})
+		Ownership *owner `json:"ownership,omitempty"`
+	}{item, events, ownership})
 }
 
 func writeAsset(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, create bool) {

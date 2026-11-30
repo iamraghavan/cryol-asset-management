@@ -1,6 +1,6 @@
 # Endpoint discovery
 
-The endpoint workflow collects inventory from authorized Windows, Linux and macOS computers. Agent connections require direct HTTPS to the Cryol server. Configure `CRYOL_TLS_CERT` and `CRYOL_TLS_KEY` with a certificate matching the server name. Give the agent the internal CA PEM through `-ca` when the system trust store does not already include it. Enrollment uses an outbound HTTPS connection and a one-use token valid for 15 minutes.
+The endpoint workflow collects inventory from authorized Windows, Linux and macOS computers. Agent connections require direct HTTPS to the Cryol server. Configure `CRYOL_TLS_CERT` and `CRYOL_TLS_KEY` with a certificate matching the server name. Give the agent the internal CA PEM through `-ca` when the system trust store does not already include it. Enrollment uses an outbound HTTPS connection and a one-use token valid for five hours by default. Administrators can configure new-token lifetime from one to 168 hours under Organization settings; existing tokens retain their expiry.
 
 ## Operation
 

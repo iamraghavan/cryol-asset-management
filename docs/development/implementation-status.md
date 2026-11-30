@@ -20,7 +20,7 @@ On macOS x86-64 with Go 1.26.4, Node.js 22.15.1 and disposable PostgreSQL 17.9:
 
 Implemented local administrator bootstrap, sign-in, sign-out, server-side session expiry and rotation, permission checks on organization profile access, and audit events for profile writes. Migration 2 adds identity, session, and profile tables. The built application serves sign-in and profile forms at its root.
 
-User administration, account recovery, organizational directory, branch and department access scopes, and the full default role set remain open. Later milestones are pending.
+User access administration, CLI account recovery, departments/employees, ownership, license allocations, lifecycle and built-in operator/auditor roles are now implemented. Branch/department row scopes and custom roles remain open. See [capability coverage](capabilities.md) for current workflows and boundaries.
 
 On macOS with PostgreSQL 17.9, the Go integration tests verified a single bootstrap, rejected credentials, secure HTTPS cookie attributes, CSRF rejection, permission revocation, expiry, session rotation and sign-out. The live loopback smoke test ran the compiled CLI and server, created a temporary administrator, served the React entry page, signed in, wrote and read the profile, and signed out. Frontend build, lint and both React tests passed.
 

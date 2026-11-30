@@ -168,3 +168,12 @@ Expected response is `{"status":"ready"}`. For frontend hot reload, keep Go runn
 | `installer/windows/agent` | Windows endpoint setup and recovery installer |
 
 See [implementation status](docs/development/implementation-status.md) for delivered and pending modules. The Windows agent setup is separate from setting up the Cryol server.
+
+## Dashboard and business workflow upgrade
+
+The responsive dashboard, classification and enrollment policy require migration 6;
+the people, ownership, lifecycle, licenses and role workflows require migration 7.
+Back up and verify the existing database before migration, rebuild the frontend,
+and restart the Go server. The Windows local setup launcher performs its existing
+backup and migration steps on rerun. See [capability coverage](docs/development/capabilities.md)
+for delivered functionality, access roles, deployment limits and offline operation.

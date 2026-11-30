@@ -32,7 +32,7 @@ WHERE strpos(lower(d.hostname||' '||coalesce(p->>'name','')),lower($1))>0 ORDER 
 SELECT agent_id,scanned_at,received_at,run_id,
 jsonb_build_object('cpu',payload->'cpuModel','cpus',payload->'logicalCpus','memory',payload->'memoryBytes','manufacturer',payload->'manufacturer','model',payload->'model','serial',payload->'serial','firmware',payload->'firmwareVersion',
 'volumes',(SELECT jsonb_agg(jsonb_build_object('mount',v->'mount','capacity',v->'capacityBytes') ORDER BY v->>'mount') FROM jsonb_array_elements(coalesce(payload->'volumes','[]'::jsonb))v),
-'network',(SELECT jsonb_agg(jsonb_build_object('name',n->'name','mac',n->'mac','addresses',n->'addresses') ORDER BY n->>'name',n->>'mac') FROM jsonb_array_elements(coalesce(payload->'network','[]'::jsonb))n)) hardware,
+'network',(SELECT jsonb_agg(jsonb_build_object('name',n->'name','mac',n->'mac','addresses',coalesce((SELECT jsonb_agg(addr ORDER BY addr) FROM jsonb_array_elements(coalesce(n->'addresses','[]'::jsonb))addr),'[]'::jsonb)) ORDER BY n->>'name',n->>'mac') FROM jsonb_array_elements(coalesce(payload->'network','[]'::jsonb))n)) hardware,
 CASE WHEN payload->>'softwareStatus'='complete' THEN coalesce((SELECT jsonb_agg(p ORDER BY p->>'source',p->>'id',p->>'name',p->>'version') FROM jsonb_array_elements(coalesce(payload->'software','[]'::jsonb))p),'[]'::jsonb) END software
 FROM inventory_snapshot
 ), hardware_history AS (

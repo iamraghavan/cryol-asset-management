@@ -7,7 +7,7 @@ export type AssetFields = {
 export type Asset = AssetFields & {
   id: string; number: string; createdAt: string; archivedAt: string | null; revision: number; lifecycleState: string
 }
-export type AssetDetails = Asset & { history: { action: string; at: string }[] | null }
+export type AssetDetails = Asset & { history: { action: string; at: string }[] | null; ownership?: { employeeId: string; employeeName: string; employeeNumber: string; department: string; assignedAt: string } }
 export type AssetPage = { items: Asset[]; hasNext: boolean; page: number }
 
 export function useDebounced<T>(value: T, delay = 250) {

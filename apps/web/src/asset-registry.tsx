@@ -314,6 +314,12 @@ function AssetView({ asset, canEdit, canArchive, onEdit, onChanged }: {
         {([['Manufacturer', asset.manufacturer], ['Model', asset.model], ['Serial number', asset.serial], ['Purchase date', asset.purchaseDate], ['Notes', asset.notes]]).map(([key, value]) =>
           <div key={key}><dt>{key}</dt><dd>{value || '—'}</dd></div>)}
       </dl>
+      <h3>Ownership</h3>
+      {asset.ownership ? <dl className="asset-details">
+        <div><dt>Assigned employee</dt><dd>{asset.ownership.employeeName} · {asset.ownership.employeeNumber}</dd></div>
+        <div><dt>Department</dt><dd>{asset.ownership.department || '—'}</dd></div>
+        <div><dt>Assigned</dt><dd>{new Date(asset.ownership.assignedAt).toLocaleString()}</dd></div>
+      </dl> : <p className="muted">Ownership details are available in Asset assignments to authorized directory readers.</p>}
       <AssetLifecycle asset={asset} canEdit={canEdit} />
       <h3>Activity history</h3>
       {asset.history?.length ? <ol className="activity-log">{asset.history.map((event, i) => <li key={`${event.at}-${i}`}>

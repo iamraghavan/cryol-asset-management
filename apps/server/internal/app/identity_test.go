@@ -262,7 +262,8 @@ func testAgentInventory(t *testing.T, handler http.Handler, console func(string,
 	snapshot.MemoryBytes = 16 << 30
 	snapshot.Volumes = []inventory.Volume{{Mount: "/", CapacityBytes: 1000, FreeBytes: 800}}
 	snapshot.SoftwareStatus = "complete"
-	snapshot.Software = []inventory.Software{{ID: "cryol-test", Name: "Cryol test package", Version: "2.0", Source: "dpkg"}}
+	snapshot.Software = []inventory.Software{{ID: "cryol-test", Name: "Cryol test package", Version: "2.0", Source: "dpkg"}, {ID: "other", Name: "Another package", Version: "1.0", Source: "dpkg"}}
+	snapshot.Network = []inventory.Adapter{{Name: "Ethernet", MAC: "00:11:22:33:44:55", Up: true, Addresses: []string{"192.0.2.1/24", "198.51.100.1/24"}}}
 	send(true, "inventory", agent.Credential, snapshot, 200)
 	if result := console("GET", "/reports/changes", "", "", 200); !strings.Contains(result.Body.String(), `"hardwareChanged":true`) || !strings.Contains(result.Body.String(), `"softwareChanged":true`) {
 		t.Fatalf("inventory changes were not detected: %s", result.Body)
@@ -270,6 +271,8 @@ func testAgentInventory(t *testing.T, handler http.Handler, console func(string,
 	snapshot.RunID = inventory.NewID()
 	snapshot.ScannedAt = time.Now().UTC()
 	snapshot.Volumes[0].FreeBytes = 700
+	snapshot.Software[0], snapshot.Software[1] = snapshot.Software[1], snapshot.Software[0]
+	snapshot.Network[0].Addresses[0], snapshot.Network[0].Addresses[1] = snapshot.Network[0].Addresses[1], snapshot.Network[0].Addresses[0]
 	send(true, "inventory", agent.Credential, snapshot, 200)
 	var changes struct{ Items []json.RawMessage }
 	if err := json.Unmarshal(console("GET", "/reports/changes", "", "", 200).Body.Bytes(), &changes); err != nil || len(changes.Items) != 1 {

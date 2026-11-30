@@ -22,6 +22,7 @@ func testBusinessOperations(t *testing.T,handler http.Handler,call func(string,s
 	other:=idFrom(call("POST","/operations/employees",`{"name":"Sam","code":"E-002"}`,"",200))
 	asset:=idFrom(call("POST","/assets",`{"name":"Ownership laptop"}`,"",201))
 	assignment:=idFrom(call("POST","/operations/assignments",`{"assetId":"`+asset+`","employeeId":"`+employee+`"}`,"",200))
+	if result:=call("GET","/assets/"+asset,"","",200);!strings.Contains(result.Body.String(),`"employeeName":"Jane"`){t.Fatal("current asset owner missing")}
 	call("POST","/operations/assignments",`{"assetId":"`+asset+`","employeeId":"`+other+`"}`,"",409)
 	call("POST","/assets/"+asset+"/archive",`{"revision":2}`,"",409)
 	call("PUT","/operations/employees/"+employee,`{"name":"Jane","code":"E-001","active":false}`,"",409)
@@ -35,6 +36,28 @@ func testBusinessOperations(t *testing.T,handler http.Handler,call func(string,s
 	call("POST","/assets/"+asset+"/lifecycle",`{"state":"disposed","notes":"Certified disposal"}`,"",200)
 	call("POST","/assets/"+asset+"/lifecycle",`{"state":"available","notes":"Invalid reversal"}`,"",409)
 	if result:=call("GET","/assets/"+asset+"/lifecycle","","",200);!strings.Contains(result.Body.String(),"Keyboard repair"){t.Fatal("lifecycle history missing")}
+	concurrentLicense:=idFrom(call("POST","/operations/licenses",`{"product":"Concurrent entitlement","seats":1}`,"",200))
+	responses:=make(chan *httptest.ResponseRecorder,2)
+	for _,person:=range []string{employee,other} {
+		go func(person string) {
+			req:=httptest.NewRequest("POST","https://cryol.test/api/v1/operations/allocations",strings.NewReader(`{"licenseId":"`+concurrentLicense+`","employeeId":"`+person+`"}`))
+			req.Header.Set("Content-Type","application/json");req.AddCookie(rootCookie)
+			w:=httptest.NewRecorder();handler.ServeHTTP(w,req);responses<-w
+		}(person)
+	}
+	successes:=0
+	winner:=""
+	for range 2 {
+		result:=<-responses
+		if result.Code==200 {
+			successes++
+			winner=idFrom(result)
+		} else if result.Code!=409 {t.Fatalf("concurrent allocation returned %d: %s",result.Code,result.Body)}
+	}
+	// Check results before releasing the winner: release only after both requests
+	// complete so the second request cannot legitimately reuse the freed seat.
+	if successes!=1{t.Fatalf("concurrent requests allocated %d seats from capacity one",successes)}
+	call("PUT","/operations/allocations/"+winner,"{}","",200)
 	license:=idFrom(call("POST","/operations/licenses",`{"product":"Design suite","seats":1}`,"",200))
 	allocation:=idFrom(call("POST","/operations/allocations",`{"licenseId":"`+license+`","employeeId":"`+employee+`"}`,"",200))
 	call("POST","/operations/allocations",`{"licenseId":"`+license+`","employeeId":"`+other+`"}`,"",409)
