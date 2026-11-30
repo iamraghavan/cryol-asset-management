@@ -32,9 +32,9 @@ FROM app_user u WHERE strpos(lower(username),lower($1))>0 ORDER BY username,u.id
 		user,ok:=authorize(w,r,pool,"accounts.manage");if !ok{return}
 		id:=chi.URLParam(r,"id")
 		if !validOperationID(id){fail(w,r,400,"INVALID_ID","Account identifier is invalid.");return}
-		var input struct{Role string;Active bool}
+		var input struct{Role string;Active *bool}
 		if !decode(w,r,&input){return}
-		if input.Role!="system-administrator"&&input.Role!="inventory-operator"&&input.Role!="inventory-auditor" {
+		if input.Active==nil || (input.Role!="system-administrator"&&input.Role!="inventory-operator"&&input.Role!="inventory-auditor") {
 			fail(w,r,422,"INVALID_ROLE","Choose a built-in role.");return
 		}
 		err:=pgx.BeginFunc(r.Context(),pool,func(tx pgx.Tx)error {
@@ -42,12 +42,12 @@ FROM app_user u WHERE strpos(lower(username),lower($1))>0 ORDER BY username,u.id
 			var exists bool
 			if err:=tx.QueryRow(r.Context(),"SELECT EXISTS(SELECT 1 FROM app_user WHERE id=$1)",id).Scan(&exists);err!=nil{return err}
 			if !exists{return pgx.ErrNoRows}
-			if !input.Active||input.Role!="system-administrator" {
+			if !*input.Active||input.Role!="system-administrator" {
 				var admins int
 				if err:=tx.QueryRow(r.Context(),"SELECT count(*) FROM app_user u JOIN user_role ur ON ur.user_id=u.id WHERE u.active AND ur.role_code='system-administrator' AND u.id<>$1",id).Scan(&admins);err!=nil{return err}
 				if admins==0{return operationRule("Keep at least one active system administrator.")}
 			}
-			if _,err:=tx.Exec(r.Context(),"UPDATE app_user SET active=$2 WHERE id=$1",id,input.Active);err!=nil{return err}
+			if _,err:=tx.Exec(r.Context(),"UPDATE app_user SET active=$2 WHERE id=$1",id,*input.Active);err!=nil{return err}
 			if _,err:=tx.Exec(r.Context(),"DELETE FROM user_role WHERE user_id=$1",id);err!=nil{return err}
 			if _,err:=tx.Exec(r.Context(),"INSERT INTO user_role(user_id,role_code) VALUES($1,$2)",id,input.Role);err!=nil{return err}
 			if _,err:=tx.Exec(r.Context(),"DELETE FROM user_session WHERE user_id=$1",id);err!=nil{return err}

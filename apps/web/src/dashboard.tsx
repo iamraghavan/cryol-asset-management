@@ -108,9 +108,9 @@ export function Dashboard({ user }: { user: { username: string; permissions: str
     {business.data && <section className="dashboard-panel business-summary" aria-label="People and entitlements">
       <header className="panel-heading"><div><h2>People and entitlements</h2><p>Ownership coverage and software renewal priorities.</p></div></header>
       <div className="attention-grid">
-        {business.data.activeEmployees !== undefined && <Attention title="Active employees" count={business.data.activeEmployees} description={'Across ' + business.data.departments + ' departments.'} />}
-        {business.data.assignedAssets !== undefined && <Attention title="Assigned assets" count={business.data.assignedAssets} description="Assets with an active recorded owner." />}
-        {business.data.allocatedSeats !== undefined && <Attention title="Allocated license seats" count={business.data.allocatedSeats} description={'Of ' + business.data.purchasedSeats + ' purchased seats, including expired entitlements.'} />}
+        {business.data.activeEmployees !== undefined && <Attention title="Active employees" alert={false} count={business.data.activeEmployees} description={'Across ' + business.data.departments + ' departments.'} />}
+        {business.data.assignedAssets !== undefined && <Attention title="Assigned assets" alert={false} count={business.data.assignedAssets} description="Assets with an active recorded owner." />}
+        {business.data.allocatedSeats !== undefined && <Attention title="Allocated license seats" alert={false} count={business.data.allocatedSeats} description={'Of ' + business.data.purchasedSeats + ' purchased seats, including expired entitlements.'} />}
         {business.data.renewalsDue !== undefined && <Attention title="Renewals due" count={business.data.renewalsDue} description="License entitlements expiring in the next 30 days." />}
         {business.data.expiredLicenses !== undefined && <Attention title="Expired entitlements" count={business.data.expiredLicenses} description="Review software renewal and allocation records." />}
       </div>
@@ -123,6 +123,6 @@ export function Dashboard({ user }: { user: { username: string; permissions: str
 function Metric({ title, value, note, to, icon }: { title: string; value: number; note: string; to: string; icon: ReactNode }) {
   return <Link className="dashboard-metric" to={to}><span className="metric-label">{title}{icon}</span><strong>{value.toLocaleString()}</strong><span className="metric-note">{note}</span></Link>
 }
-function Attention({ title, count, description }: { title: string; count: number; description: string }) {
-  return <article className="attention-item"><strong className={count > 0 ? 'attention-count' : ''}>{count}</strong><div><h3>{title}</h3><p>{description}</p></div></article>
+function Attention({ title, count, description, alert = true }: { title: string; count: number; description: string; alert?: boolean }) {
+  return <article className="attention-item"><strong className={count > 0 && alert ? 'attention-count' : ''}>{count}</strong><div><h3>{title}</h3><p>{description}</p></div></article>
 }
