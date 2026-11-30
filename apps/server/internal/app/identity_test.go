@@ -312,6 +312,10 @@ func testAgentInventory(t *testing.T, handler http.Handler, console func(string,
 		t.Fatalf("unexpected agent table row: %+v", item)
 	}
 	console("PUT", "/agents/"+id+"/asset", `{"assetId":null}`, "", 200)
+	if result := console("GET", "/agents?tag=finance", "", "", 200); strings.Contains(result.Body.String(), id) {
+		t.Fatal("unlinked endpoint retained an asset classification")
+	}
+	console("PUT", "/agents/"+id+"/asset", `{"assetId":"`+assetID+`"}`, "", 200)
 	console("POST", "/agents/"+id+"/revoke", "", "", 200)
 	if result := console("GET", "/agents?tag=finance", "", "", 200); strings.Contains(result.Body.String(), id) {
 		t.Fatal("tag classification included a revoked agent")
