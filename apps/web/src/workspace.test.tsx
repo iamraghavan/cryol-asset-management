@@ -84,6 +84,6 @@ it('takes a newly configured organization to the dashboard', async () => {
   fireEvent.change(await screen.findByLabelText('Organization name'), { target: { value: 'Example workshop' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
   await screen.findByRole('heading', { name: 'Dashboard' })
-  await screen.findByText('Example workshop')
+  await screen.findByText(/^Example workshop/)
   expect(screen.getByRole('link', { name: 'Open asset registry' }).getAttribute('href')).toBe('/console/assets')
 })
