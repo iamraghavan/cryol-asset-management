@@ -39,3 +39,5 @@ jobs:
               for index in range(0,len(content),3000):
                   print('CRYOL_GENERATED_FILE '+json.dumps({'path':path,'part':index//3000,'content':content[index:index+3000]}))
           PY
+
+# Refresh dependency normalization after importing the Redis client.

@@ -40,14 +40,32 @@ its origin or organization. Existing agents without a slug continue in default.
 
 ## Remaining implementation
 
-- Tenant selector with separate QueryClient lifetime, Zustand for UI preference state only.
-- Generic OIDC with PKCE, nonce, single-use state and explicitly provisioned issuer/subject bindings.
-- Redis optional aggregate caching, PostgreSQL durable outbox and tenant-bound BullMQ worker.
-- ECharts analytics and sqlc-generated maintenance query functions.
+- PostgreSQL durable outbox and tenant-bound BullMQ worker.
+- sqlc-generated maintenance query functions.
 - Work orders, skills/certifications, storerooms/spares/stock ledger, logical asset hierarchy,
   financial/warranty fields, condition assessment and maintenance schedules.
 - Tenant-specific browser, cache and queue tests as those components land.
 
-Do not expose additional organizations through an existing browser build until the tenant selector ships.
+The browser selector now reloads the document to create a fresh QueryClient on organization changes.
+Zustand contains only organization/sidebar preferences. ECharts provides endpoint platform analytics.
+Set CRYOL_REDIS_URL for optional 30-second aggregate caching. Core APIs continue if Redis is unavailable.
+Cache keys include the installation, organization, user, current permissions and mutation revision;
+each cache hit still validates the PostgreSQL session and permissions.
+
+## Generic OpenID Connect
+
+Set CRYOL_OIDC_FILE to a private JSON object keyed by configured organization slug:
+{"default":{"issuer":"https://idp.example.com","clientId":"cryol","clientSecretEnvironment":"CRYOL_OIDC_SECRET","origin":"https://cryol.example.com"}}
+Set the referenced secret environment variable. For a public PKCE client omit clientSecretEnvironment.
+Register the exact redirect URI:
+https://cryol.example.com/api/v1/auth/oidc/callback?organization=default
+Use the appropriate organization slug for each connection. Provider discovery is lazy so an IdP outage
+does not prevent local authentication or offline inventory operation.
+Each user must first have a local Cryol account. In User access, edit the account and save its provider
+subject identifier. No account is created by matching an email address. Linking/unlinking revokes that
+account's sessions. Existing local credentials and administrative recovery remain available.
+SSO uses authorization code, S256 PKCE, nonce, browser-bound one-time state expiring after 10 minutes,
+and issuer/audience/signature/expiry verification through coreos/go-oidc. Configure MFA at the provider.
+Provider and app origins require HTTPS except a loopback-only development configuration.
 No ISO/IEC 27001 certification or SOC report is claimed. Software controls support an organization's
 security program; governance, risk assessment, operating evidence and independent assessment remain necessary.

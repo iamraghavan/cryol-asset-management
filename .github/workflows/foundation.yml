@@ -8,6 +8,10 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 2s --health-retries 10
       postgres:
         image: postgres:17
         env:
@@ -26,6 +30,7 @@ jobs:
         working-directory: apps/server
     env:
       CRYOL_TEST_DATABASE_URL: postgres://cryol_test:ci-only@127.0.0.1:5432/cryol_test?sslmode=disable
+      CRYOL_CACHE_TEST_REDIS_URL: redis://127.0.0.1:6379/9
       CRYOL_TENANCY_TEST_DATABASE_URL: postgres://cryol_tenant:tenant-ci-only@127.0.0.1:5432/cryol_tenancy?sslmode=disable
       CRYOL_IDENTITY_TEST_DATABASE_URL: postgres://cryol_test:ci-only@127.0.0.1:5432/cryol_identity?sslmode=disable
     steps:

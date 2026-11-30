@@ -21,6 +21,8 @@ async function fixture(page: Page, readOnly = false) {
     const method = route.request().method()
     let result: unknown
     if (path === '/auth/me') result = { id: 'operator', username: 'test-operator', permissions }
+    else if (path === '/system/organizations') result = { items: [{ slug: 'default', name: 'Test organization', ssoEnabled: false }] }
+    else if (path === '/auth/methods') result = { oidc: false }
     else if (path === '/assets') {
       if (method === 'POST') {
         const body = route.request().postDataJSON() as Row

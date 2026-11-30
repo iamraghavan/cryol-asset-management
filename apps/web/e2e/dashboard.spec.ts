@@ -11,6 +11,8 @@ for (const width of [320, 390, 768, 1440]) {
       const path = url.pathname.replace('/api/v1', '')
       let result: unknown = {}
       if (path === '/auth/me') result = { username: 'administrator-with-a-long-name', permissions }
+      else if (path === '/system/organizations') result = { items: [{ slug: 'default', name: 'Test organization', ssoEnabled: false }] }
+      else if (path === '/auth/methods') result = { oidc: false }
       else if (path === '/organization/profile') result = { name: 'Cryol enterprise operations', address: '', contact: '', timezone: 'UTC', currency: 'USD', financialYearMonth: 1, assetPrefix: 'CRY' }
       else if (path === '/dashboard/summary') result = { totalAssets: 42, activeAssets: 40, archivedAssets: 2, unclassifiedAssets: 3, missingSerialAssets: 2, tags: [{ tag: 'department:finance', assetCount: 12, endpointCount: 10 }, { tag: 'site:chennai', assetCount: 28, endpointCount: 24 }] }
       else if (path === '/agents/summary') result = { total: 35, online: 30, offline: 4, revoked: 1, neverScanned: 2, staleInventory: 1, unlinked: 3, pendingTokens: 2, osCounts: { windows: 25, linux: 8, darwin: 1, other: 0 } }
