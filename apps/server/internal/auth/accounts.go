@@ -36,10 +36,10 @@ func CreateAccount(ctx context.Context, pool *pgxpool.Pool, username string, pas
 }
 
 func ValidRole(role string) bool {
- switch role {
- case "system-administrator","inventory-operator","inventory-auditor","maintenance-manager","stock-controller","condition-integration":
- return true
- default:
- return false
- }
+	switch role {
+	case "system-administrator", "inventory-operator", "inventory-auditor", "maintenance-manager", "stock-controller", "condition-integration":
+		return true
+	default:
+		return false
+	}
 }

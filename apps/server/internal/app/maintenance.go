@@ -124,7 +124,9 @@ func listMaintenance(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool,
 
 func writeMaintenance(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, kind string, update bool) {
 	permission := "maintenance.manage"
- if kind=="readings" {permission="conditions.write"}
+	if kind == "readings" {
+		permission = "conditions.write"
+	}
 	if kind == "stock" || kind == "movements" || kind == "parts" {
 		permission = "stock.manage"
 	}
@@ -500,7 +502,7 @@ func writeStockMovement(ctx context.Context, tx pgx.Tx, id *string, in maintenan
 }
 
 func writeConditionReading(ctx context.Context, tx pgx.Tx, planID string, in maintenanceInput) error {
-	if !validOperationID(in.IdempotencyKey) || in.Value==nil || math.IsNaN(*in.Value) || math.IsInf(*in.Value, 0) {
+	if !validOperationID(in.IdempotencyKey) || in.Value == nil || math.IsNaN(*in.Value) || math.IsInf(*in.Value, 0) {
 		return operationRule("Provide a reading UUID and finite measurement.")
 	}
 	observed, err := time.Parse(time.RFC3339, in.ObservedAt)

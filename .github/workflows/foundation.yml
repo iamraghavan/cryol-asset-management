@@ -66,11 +66,15 @@ jobs:
       - run: go test -count=1 ./...
         if: ${{ !cancelled() }}
       - uses: actions/setup-node@v6
+        if: ${{ !cancelled() }}
         with:
           node-version: '22'
       - run: corepack pnpm install --frozen-lockfile
+        if: ${{ !cancelled() }}
         working-directory: .
       - run: corepack pnpm --filter @cryol/worker test
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
         working-directory: .
         env:
           CRYOL_WORKER_TEST_DATABASE_URL: postgres://cryol_tenant:tenant-ci-only@127.0.0.1:5432/cryol_tenancy?sslmode=disable

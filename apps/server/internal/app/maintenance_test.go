@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/cryol/cryol-asset-management/apps/server/internal/auth"
+"github.com/cryol/cryol-asset-management/apps/server/internal/database/dbsql"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -165,7 +166,15 @@ func testMaintenanceOperations(t *testing.T, a, b *pgxpool.Pool) {
  if _, err := b.Exec(ctx, "INSERT INTO spare_stock(part_id,location_id) VALUES($1,$2)", part, room); err == nil {
 		t.Fatal("cross-organization stock references accepted")
 	}
-	var foreign bool
+	call("GET","summary",maintenanceInput{},200)
+ var summary struct{Costs []struct{Currency,Amount string}}
+ raw,err:=dbsql.New(a).MaintenanceSummary(ctx)
+ if err!=nil {t.Fatal(err)}
+ if err:=json.Unmarshal(raw,&summary);err!=nil || len(summary.Costs)!=1 || summary.Costs[0].Amount!="12.50" {t.Fatalf("maintenance costs: %s %v",raw,err)}
+ otherRaw,err:=dbsql.New(b).MaintenanceSummary(ctx);if err!=nil {t.Fatal(err)}
+ var other struct{OpenWorkOrders int;Costs []json.RawMessage}
+ if err:=json.Unmarshal(otherRaw,&other);err!=nil || other.OpenWorkOrders!=0 || len(other.Costs)!=0 {t.Fatalf("maintenance summary crossed organizations: %s %v",otherRaw,err)}
+ var foreign bool
 	if err := b.QueryRow(ctx, "SELECT cryol_process_event($1)", dueEvent).Scan(&foreign); err != nil || foreign {
 		t.Fatalf("foreign event processed: %v", err)
 	}
