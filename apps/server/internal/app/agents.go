@@ -360,7 +360,7 @@ LEFT JOIN LATERAL (
 WHERE ($3='' OR ($3='revoked' AND a.revoked_at IS NOT NULL)
 OR ($3='online' AND a.revoked_at IS NULL AND a.last_seen>now()-interval '15 minutes')
 OR ($3='offline' AND a.revoked_at IS NULL AND a.last_seen<=now()-interval '15 minutes'))
-AND ($4='' OR asset.tags @> ARRAY[$4]::text[])
+AND ($4='' OR (asset.tags @> ARRAY[$4]::text[] AND asset.archived_at IS NULL AND (a.revoked_at IS NULL OR $3='revoked')))
 ORDER BY a.last_seen DESC,a.id LIMIT 51 OFFSET $1`, (page-1)*50, seeHardware, status, tag)
 	if err != nil {
 		agentUnavailable(w, r)

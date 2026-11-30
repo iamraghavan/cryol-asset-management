@@ -313,6 +313,12 @@ func testAgentInventory(t *testing.T, handler http.Handler, console func(string,
 	}
 	console("PUT", "/agents/"+id+"/asset", `{"assetId":null}`, "", 200)
 	console("POST", "/agents/"+id+"/revoke", "", "", 200)
+	if result := console("GET", "/agents?tag=finance", "", "", 200); strings.Contains(result.Body.String(), id) {
+		t.Fatal("tag classification included a revoked agent")
+	}
+	if result := console("GET", "/agents?tag=finance&status=revoked", "", "", 200); !strings.Contains(result.Body.String(), id) {
+		t.Fatal("explicit revoked classification filter did not find the agent")
+	}
 	var revokedSummary struct{ Total, Online, Offline, Revoked int }
 	if err := json.Unmarshal(console("GET", "/agents/summary", "", "", 200).Body.Bytes(), &revokedSummary); err != nil || revokedSummary.Revoked != 1 || revokedSummary.Online != 0 {
 		t.Fatalf("revoked endpoint counted online: %+v (%v)", revokedSummary, err)

@@ -85,3 +85,6 @@ status=online|offline|revoked.
 GET /administration/enrollment-policy requires settings.read or agents.enroll.
 PUT requires settings.manage and enrollmentTokenHours between 1 and 168.
 The default is 5. Existing issued tokens retain their expiration.
+
+Tag-filtered endpoint lists follow dashboard classification: the linked asset must
+be unarchived, and revoked agents are excluded unless status=revoked is selected.
