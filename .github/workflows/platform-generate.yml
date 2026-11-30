@@ -1,0 +1,41 @@
+name: Platform generated sources
+on:
+  push:
+    branches: [codex/organization-platform]
+    paths:
+      - .github/workflows/platform-generate.yml
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+      - name: Resolve platform dependencies
+        run: |
+          corepack pnpm --filter @cryol/web add --save-exact zustand@latest echarts@latest
+          cd apps/server
+          go get github.com/coreos/go-oidc/v3/oidc@latest github.com/redis/go-redis/v9@latest
+      - name: Generate formatting and dependency manifest
+        run: |
+          python3 - <<'PY'
+          import pathlib, subprocess, json
+          paths = ['pnpm-lock.yaml','apps/web/package.json','apps/server/go.mod','apps/server/go.sum']
+          for path in sorted(pathlib.Path('apps/server').rglob('*.go')):
+              current = path.read_text()
+              formatted = subprocess.check_output(['gofmt',str(path)],text=True)
+              if current != formatted:
+                  path.write_text(formatted)
+                  paths.append(str(path))
+          for path in paths:
+              content=pathlib.Path(path).read_text()
+              for index in range(0,len(content),3000):
+                  print('CRYOL_GENERATED_FILE '+json.dumps({'path':path,'part':index//3000,'content':content[index:index+3000]}))
+          PY
