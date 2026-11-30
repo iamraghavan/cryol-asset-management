@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Download, Pencil, Plus, RefreshCw } from 'lucide-react'
+import { SSOAccountLink } from './components/sso-account-link'
 import { RecordDrawer } from './components/record-drawer'
 import { request } from './lib/api'
 import { dashboardKey, useDebounced } from './lib/inventory'
@@ -113,6 +114,7 @@ function OperationEditor({ mode, initial, onClose, onSaved }: { mode: Operations
       </label>)}
       {save.isError && <p role="alert" className="field-error">{save.error.message}</p>}
     </fieldset><footer className="drawer-footer"><button type="button" onClick={close}>Cancel</button><button className="button-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save record'}</button></footer></form>
+ {mode === 'accounts' && editing && <SSOAccountLink accountID={String(initial.id)} />}
   </RecordDrawer>
 }
 function RecordPicker({ kind, value, required, onChange }: { kind: string; value: string; required?: boolean; onChange: (value: string) => void }) {

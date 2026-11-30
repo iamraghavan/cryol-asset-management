@@ -78,7 +78,7 @@ func TestOrganizationIsolation(t *testing.T) {
  encoded,_:=json.Marshal([]OrganizationOption{{ID:organizationB,Slug:"second",Name:"Second"}})
  if err:=os.WriteFile(configPath,encoded,0600);err!=nil {t.Fatal(err)}
  t.Setenv("CRYOL_ORGANIZATIONS_FILE",configPath)
- handler,closeAll,err:=OrganizationRouter(ctx,url,a,func(pool *pgxpool.Pool)http.Handler{
+ handler,closeAll,err:=OrganizationRouter(ctx,url,a,func(pool *pgxpool.Pool,slug string,settings *OIDCSettings)http.Handler{
  return Handler(slog.New(slog.NewTextHandler(io.Discard,nil)),func(context.Context)error{return nil},"test","",func(r chi.Router){MountIdentity(r,pool);MountAssets(r,pool);MountAgents(r,pool)})
  });if err!=nil {t.Fatal(err)};defer closeAll()
  call:=func(method,path,slug,payload string,cookie *http.Cookie)*httptest.ResponseRecorder{
@@ -97,6 +97,7 @@ func TestOrganizationIsolation(t *testing.T) {
  req.Header.Set("Content-Type","application/json");req.Header.Set("X-Cryol-Organization","second");req.Header.Set("Authorization","Bearer "+secret)
  w=httptest.NewRecorder();handler.ServeHTTP(w,req)
  if w.Code!=401 {t.Fatalf("foreign agent enrollment token accepted: %d %s",w.Code,w.Body)}
+ testOrganizationOIDC(t,a,b)
  // Every private table has FORCE RLS and an explicit organization policy.
  rows,err:=a.Query(ctx,"SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind='r' AND EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=c.oid AND attname='organization_id') AND (NOT c.relrowsecurity OR NOT c.relforcerowsecurity OR NOT EXISTS(SELECT 1 FROM pg_policy WHERE polrelid=c.oid))")
  if err!=nil {t.Fatal(err)};defer rows.Close();for rows.Next(){var name string;_ = rows.Scan(&name);t.Errorf("unprotected tenant table %s",name)};if err:=rows.Err();err!=nil {t.Fatal(err)}

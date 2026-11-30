@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query'
 import { ArrowUpRight, Boxes, CircleAlert, Monitor, Plus, RefreshCw, Tag } from 'lucide-react'
+import { lazy, Suspense } from 'react'
 import type { ReactNode } from 'react'
+const InventoryChart = lazy(() => import('./components/inventory-chart'))
 import { Link } from 'react-router'
 import { request } from './lib/api'
 import { dashboardKey } from './lib/inventory'
@@ -90,7 +92,7 @@ export function Dashboard({ user }: { user: { username: string; permissions: str
           <span style={{ width: (activeEndpoints ? fleet.online / activeEndpoints * 100 : 0) + '%' }} />
         </div>
         <div className="health-legend"><Link to="/console/agents?status=online"><i />{fleet.online} online</Link><Link to="/console/agents?status=offline"><i />{fleet.offline} offline</Link><Link to="/console/agents?status=revoked">{fleet.revoked} revoked</Link></div>
-        <dl className="platform-list">{Object.entries(fleet.osCounts).map(([os, count]) => <div key={os}><dt>{{ windows: 'Windows', linux: 'Linux', darwin: 'macOS', other: 'Other / awaiting inventory' }[os] ?? os}</dt><dd>{count}</dd></div>)}</dl>
+        <Suspense fallback={<p role="status">Loading platform chart…</p>}><InventoryChart title="Endpoint platforms" rows={Object.entries(fleet.osCounts).map(([os, value]) => ({ name: ({ windows: 'Windows', linux: 'Linux', darwin: 'macOS', other: 'Other / awaiting inventory' }[os] ?? os), value }))} /></Suspense>
         {user.permissions.includes('agents.enroll') && <Link className="button" to="/console/agents?downloads=1">Enroll an endpoint <ArrowUpRight size={15} /></Link>}
       </section>}
     </div>

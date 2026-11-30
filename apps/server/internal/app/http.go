@@ -62,7 +62,7 @@ func Handler(log *slog.Logger, check func(context.Context) error, version, webDi
 		r.Get("/console/dashboard", serveIndex)
 		r.Get("/console/assets", serveIndex)
 		r.Get("/console/agents", serveIndex)
- r.Get("/console/operations/*", serveIndex)
+		r.Get("/console/operations/*", serveIndex)
 		r.Get("/console/settings", serveIndex)
 		r.Get("/console/settings/organization", serveIndex)
 		r.Get("/assets/*", func(w http.ResponseWriter, r *http.Request) {

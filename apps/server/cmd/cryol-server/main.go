@@ -67,10 +67,11 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("database startup check failed: %w", err)
 	}
-	handler, closeOrganizations, err := app.OrganizationRouter(ctx,cfg.DatabaseURL,pool,func(tenantPool *pgxpool.Pool) http.Handler {
+	handler, closeOrganizations, err := app.OrganizationRouter(ctx,cfg.DatabaseURL,pool,func(tenantPool *pgxpool.Pool,slug string,oidcSettings *app.OIDCSettings) http.Handler {
  return app.Handler(log,func(ctx context.Context) error { return database.Check(ctx,tenantPool) }, version,cfg.WebDir,func(r chi.Router) {
  pool:=tenantPool
 		app.MountIdentity(r, pool)
+ app.MountOIDC(r,pool,slug,oidcSettings)
 		app.MountAssets(r, pool)
 		app.MountAgents(r, pool)
 		app.MountOperations(r, pool)

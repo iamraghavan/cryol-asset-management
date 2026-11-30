@@ -1,3 +1,4 @@
+import { useUIState } from './ui-state'
 export class RequestError extends Error {
   constructor(readonly status: number, message: string) { super(message) }
 }
@@ -6,7 +7,7 @@ export async function request<T>(path: string, method = 'GET', payload?: unknown
   const response = await fetch('/api/v1' + path, {
     method,
     signal,
-    headers: payload === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: { 'X-Cryol-Organization': useUIState.getState().organization, ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }) },
     body: payload === undefined ? undefined : JSON.stringify(payload),
   })
   if (!response.ok) {

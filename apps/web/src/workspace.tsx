@@ -10,6 +10,7 @@ import { EnrollmentPolicySettings } from './enrollment-policy'
 import { dashboardKey } from './lib/inventory'
 import { Assets } from './asset-registry'
 import { Agents } from './agent-console'
+import { OrganizationSwitcher, SSOSignIn } from './components/organization-switcher'
 import { Operations } from './operations'
 import type { OperationsMode } from './operations'
 
@@ -109,6 +110,8 @@ function Login() {
   return (
     <>
       <h1 className="auth-title">Sign in</h1>
+ <OrganizationSwitcher />
+ <SSOSignIn />
       <form className="login-form" onSubmit={submit}>
         <div className="auth-field">
           <label htmlFor="cryol-username">Username</label>

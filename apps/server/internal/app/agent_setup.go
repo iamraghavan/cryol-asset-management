@@ -220,7 +220,7 @@ func serveSetup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	archive := zip.NewWriter(w)
 	defer archive.Close()
-	name, script := setupLauncherForOrganization(platform, origin,requestOrganization(r))
+	name, script := setupLauncherForOrganization(platform, origin, requestOrganization(r))
 	launcher := &zip.FileHeader{Name: name, Method: zip.Deflate}
 	launcher.SetMode(0755)
 	entry, err := archive.CreateHeader(launcher)
@@ -291,11 +291,15 @@ func setupCA() ([]byte, error) {
 	return output.Bytes(), nil
 }
 
-func setupLauncher(platform, origin string) (string, string) { return setupLauncherForOrganization(platform,origin,"") }
-func setupLauncherForOrganization(platform, origin,slug string) (string, string) {
+func setupLauncher(platform, origin string) (string, string) {
+	return setupLauncherForOrganization(platform, origin, "")
+}
+func setupLauncherForOrganization(platform, origin, slug string) (string, string) {
 	key := fmt.Sprintf("%x", sha256.Sum256([]byte(origin+"|"+slug)))[:16]
 	local := ""
- if slug!="" && slug!="default" {local=" -organization "+slug}
+	if slug != "" && slug != "default" {
+		local = " -organization " + slug
+	}
 	if strings.HasPrefix(origin, "http://") {
 		local += " -local-http"
 	}

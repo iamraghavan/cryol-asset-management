@@ -4,6 +4,8 @@ import { Activity, Boxes, Building2, ChevronDown, LayoutDashboard, LogOut, Monit
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router'
+import { OrganizationSwitcher } from './organization-switcher'
+import { useUIState } from '../lib/ui-state'
 import { request } from '../lib/api'
 import { useDebounced } from '../lib/inventory'
 import type { AssetPage } from '../lib/inventory'
@@ -12,7 +14,8 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
   page: 'dashboard' | 'assets' | 'agents' | 'organization' | 'operations'; user: string; permissions: string[];
   signingOut: boolean; onSignOut: () => void; children: ReactNode
 }) {
-  const [compact, setCompact] = useState(() => window.innerWidth <= 760 || window.localStorage.getItem('cryol.sidebar.compact') === 'true')
+  const compact = useUIState(state => state.compact)
+ const setCompact = useUIState(state => state.setCompact)
   const [searchOpen, setSearchOpen] = useState(false)
   const canRead = permissions.includes('assets.read')
   const canCreate = canRead && permissions.includes('assets.create')
@@ -67,7 +70,7 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
       <div className="shell-main">
         <header className="topbar">
           <button className="icon-button" aria-label={compact ? 'Expand sidebar' : 'Collapse sidebar'} onClick={() => {
-            window.localStorage.setItem('cryol.sidebar.compact', String(!compact))
+            
             setCompact(!compact)
           }}><PanelLeft size={18} /></button>
           <nav className="top-crumb" aria-label="Breadcrumb">
@@ -76,6 +79,7 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
             <span aria-current="page">{{ dashboard: 'Dashboard', assets: 'Assets', agents: 'Endpoint agents', organization: 'Organization settings', operations: 'Operations' }[page]}</span>
           </nav>
           <div className="top-actions">
+ <OrganizationSwitcher />
             {canRead && <SearchPalette open={searchOpen} onOpenChange={setSearchOpen} />}
             {canCreate && page !== 'assets' && <Link className="button" to="/console/assets?mode=create"><Plus size={16} /> Add asset</Link>}
             <details className="account-menu">

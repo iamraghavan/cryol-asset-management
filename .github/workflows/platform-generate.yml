@@ -20,9 +20,9 @@ jobs:
           cache-dependency-path: apps/server/go.sum
       - name: Resolve platform dependencies
         run: |
-          corepack pnpm --filter @cryol/web add --save-exact zustand@latest echarts@latest
+          corepack pnpm --filter @cryol/web add --save-exact zustand@5.1.0 echarts@6.1.0
           cd apps/server
-          go get github.com/coreos/go-oidc/v3/oidc@latest github.com/redis/go-redis/v9@latest
+          go mod tidy
       - name: Generate formatting and dependency manifest
         run: |
           python3 - <<'PY'
