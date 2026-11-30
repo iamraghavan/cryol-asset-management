@@ -362,3 +362,14 @@ type WorkOrder struct {
 	SourceEventID   pgtype.UUID
 	CreatedAt       pgtype.Timestamptz
 }
+
+type WorkOrderEvent struct {
+	OrganizationID pgtype.UUID
+	ID             int64
+	WorkOrderID    pgtype.UUID
+	ActorID        pgtype.UUID
+	PreviousStatus string
+	Status         string
+	Notes          string
+	OccurredAt     pgtype.Timestamptz
+}

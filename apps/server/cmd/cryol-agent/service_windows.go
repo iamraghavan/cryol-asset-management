@@ -195,7 +195,8 @@ func installService(ctx context.Context, log *slog.Logger, args []string) (resul
 	defer manager.Disconnect()
 	if service, err := manager.OpenService(serviceName); err == nil {
 		defer service.Close()
-		return repairInstalledService(ctx, service, root, source)
+		if err:=verifyEnrollmentContext(filepath.Join(state,"identity.json"),*server,*organization,*local);err!=nil{return err}
+ return repairInstalledService(ctx, service, root, source)
 	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return err
 	}

@@ -46,3 +46,5 @@ Initial dependency installation and SSO provider communication require their res
 Use separate database migration and runtime credentials in production. The bundled Docker development
 role owns the application schema but is not a superuser; FORCE RLS applies, although an owner can alter
 policies. Runtime/service roles should only have required table, sequence and function privileges.
+
+A reviewed [runtime role template](runtime-role.sql) is supplied for production privilege separation.

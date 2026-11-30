@@ -119,7 +119,8 @@ func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []st
 			return dialer.DialContext(ctx, network, address)
 		}
 	}
-	if *organization != "" && !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`).MatchString(*organization) {
+	if *organization=="default" {*organization=""}
+ if *organization != "" && !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,47}$`).MatchString(*organization) {
 		return errors.New("invalid organization slug")
 	}
 	client.Transport = organizationTransport{base: client.Transport, slug: *organization}
@@ -482,4 +483,18 @@ func (t organizationTransport) RoundTrip(r *http.Request) (*http.Response, error
 		copy.Header.Set("X-Cryol-Organization", t.slug)
 	}
 	return t.base.RoundTrip(copy)
+}
+
+// verifyEnrollmentContext prevents a repair operation from silently reporting
+// success for a different organization's existing Windows service enrollment.
+func verifyEnrollmentContext(path,server,organization string,localHTTP bool)error{
+ origin,err:=parseServerOrigin(server,localHTTP);if err!=nil{return err}
+ raw,err:=os.ReadFile(path);if err!=nil{return errors.New("cannot verify existing enrollment; preserve the state directory and inspect the installed service")}
+ var id identity
+ if err:=json.Unmarshal(raw,&id);err!=nil{return errors.New("existing enrollment is invalid; preserve it before recovery")}
+ normalize:=func(s string)string{if s=="default"{return ""};return s}
+ if id.Server!=strings.TrimSuffix(origin.String(),"/") || normalize(id.Organization)!=normalize(organization) {
+ return errors.New("this service is enrolled with another server or organization; existing enrollment was preserved; remove and re-enroll deliberately to change it")
+ }
+ return nil
 }

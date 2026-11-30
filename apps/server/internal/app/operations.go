@@ -392,10 +392,12 @@ func changeLifecycle(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool)
 				return operationRule("Complete or cancel open work orders before retiring this asset.")
 			}
 		}
-		if input.State=="retired" || input.State=="disposed" {
- if _,err:=tx.Exec(r.Context(),"UPDATE maintenance_plan SET enabled=false WHERE asset_id=$1",id);err!=nil{return err}
- }
- if input.State == "retired" {
+		if input.State == "retired" || input.State == "disposed" {
+			if _, err := tx.Exec(r.Context(), "UPDATE maintenance_plan SET enabled=false WHERE asset_id=$1", id); err != nil {
+				return err
+			}
+		}
+		if input.State == "retired" {
 			if _, err := tx.Exec(r.Context(), "UPDATE asset_assignment SET returned_at=now() WHERE asset_id=$1 AND returned_at IS NULL", id); err != nil {
 				return err
 			}

@@ -111,9 +111,11 @@ func testMaintenanceOperations(t *testing.T, a, b *pgxpool.Pool) {
 	wo.ActualCost = "12.50"
 	wo.LaborHours = "1.25"
 	call("PUT", "work-orders/"+order, wo, 200)
-	var historyCount,actorCount int
- if err:=a.QueryRow(ctx,"SELECT count(*),count(actor_id) FROM work_order_event WHERE work_order_id=$1",order).Scan(&historyCount,&actorCount);err!=nil || historyCount!=4 || actorCount!=4 {t.Fatalf("incomplete status evidence: %d %d %v",historyCount,actorCount,err)}
- wo.Revision = 4
+	var historyCount, actorCount int
+	if err := a.QueryRow(ctx, "SELECT count(*),count(actor_id) FROM work_order_event WHERE work_order_id=$1", order).Scan(&historyCount, &actorCount); err != nil || historyCount != 4 || actorCount != 4 {
+		t.Fatalf("incomplete status evidence: %d %d %v", historyCount, actorCount, err)
+	}
+	wo.Revision = 4
 	call("PUT", "work-orders/"+order, wo, 409)
 	call("POST", "movements", maintenanceInput{IdempotencyKey: movementID(), StockID: stockB, WorkOrderID: order, Delta: -1, Reason: "Closed work order"}, 409)
 	threshold := 80.0

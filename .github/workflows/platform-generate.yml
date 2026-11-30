@@ -65,3 +65,5 @@ jobs:
 # Normalize final aggregate handler and verified upgrade test.
 
 # Refresh schema snapshot for work order progress evidence (schema 11).
+
+# Normalize enrollment repair safeguards after the organization-context review.

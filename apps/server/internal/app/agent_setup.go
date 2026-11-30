@@ -299,7 +299,9 @@ func setupLauncher(platform, origin string) (string, string) {
 	return setupLauncherForOrganization(platform, origin, "")
 }
 func setupLauncherForOrganization(platform, origin, slug string) (string, string) {
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(origin+"|"+slug)))[:16]
+	identity:=origin
+ if slug!="" && slug!="default" {identity+="|"+slug}
+ key := fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))[:16]
 	local := ""
 	if slug != "" && slug != "default" {
 		local = " -organization " + slug
