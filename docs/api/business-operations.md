@@ -39,7 +39,7 @@ lacks directory read permission.
 
 GET /assets/{id}/lifecycle returns up to 50 most recent lifecycle events.
 POST /assets/{id}/lifecycle accepts state and notes (a required reason).
-Both use asset read/update permissions respectively.
+Both use asset read/update permissions respectively. Disposal additionally requires assets.archive.
 
 Allowed manual transitions:
 - available -> maintenance or retired

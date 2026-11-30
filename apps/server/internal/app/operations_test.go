@@ -117,6 +117,8 @@ func testBusinessOperations(t *testing.T, handler http.Handler, call func(string
 	send(rootCookie, "PUT", "/administration/accounts/"+auditor, `{"role":"inventory-operator","active":true}`, 200)
 	send(session, "GET", "/assets", "", 401)
 	newSession := send(nil, "POST", "/auth/login", `{"username":"test-auditor","password":"`+password+`"}`, 200).Result().Cookies()[0]
-	send(newSession, "POST", "/assets", `{"name":"Operator registration"}`, 201)
+	operatorAsset := idFrom(send(newSession, "POST", "/assets", `{"name":"Operator registration"}`, 201))
+	send(newSession, "POST", "/assets/"+operatorAsset+"/lifecycle", `{"state":"retired","notes":"Operator retirement"}`, 200)
+	send(newSession, "POST", "/assets/"+operatorAsset+"/lifecycle", `{"state":"disposed","notes":"Unauthorized disposal"}`, 403)
 	send(newSession, "POST", "/operations/employees", `{"name":"Denied","code":"NO"}`, 403)
 }

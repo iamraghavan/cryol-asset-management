@@ -320,7 +320,7 @@ function AssetView({ asset, canEdit, canArchive, onEdit, onChanged }: {
         <div><dt>Department</dt><dd>{asset.ownership.department || '—'}</dd></div>
         <div><dt>Assigned</dt><dd>{new Date(asset.ownership.assignedAt).toLocaleString()}</dd></div>
       </dl> : <p className="muted">Ownership details are available in Asset assignments to authorized directory readers.</p>}
-      <AssetLifecycle asset={asset} canEdit={canEdit} />
+      <AssetLifecycle asset={asset} canEdit={canEdit} canDispose={canArchive} />
       <h3>Activity history</h3>
       {asset.history?.length ? <ol className="activity-log">{asset.history.map((event, i) => <li key={`${event.at}-${i}`}>
         <span>{eventLabels[event.action] ?? event.action}</span><time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
@@ -356,7 +356,7 @@ function exportSelected(assets: Asset[]) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
-function AssetLifecycle({ asset, canEdit }: { asset: Asset; canEdit: boolean }) {
+function AssetLifecycle({ asset, canEdit, canDispose }: { asset: Asset; canEdit: boolean; canDispose: boolean }) {
   const client = useQueryClient()
   const [target, setTarget] = useState('')
   const [reason, setReason] = useState('')
@@ -372,7 +372,7 @@ function AssetLifecycle({ asset, canEdit }: { asset: Asset; canEdit: boolean }) 
     },
   })
   const state = asset.lifecycleState ?? 'available'
-  const choices: Record<string, string[]> = { available: ['maintenance', 'retired'], in_use: ['maintenance', 'retired'], maintenance: ['available', 'in_use', 'retired'], retired: ['available', 'disposed'], disposed: [] }
+  const choices: Record<string, string[]> = { available: ['maintenance', 'retired'], in_use: ['maintenance', 'retired'], maintenance: ['available', 'in_use', 'retired'], retired: canDispose ? ['available', 'disposed'] : ['available'], disposed: [] }
   return <section className="lifecycle-panel" aria-label="Asset lifecycle"><h3>Asset lifecycle</h3><p>Current state: <strong>{state.replaceAll('_', ' ')}</strong></p>
     <p className="muted">Assignments and returns control ownership. Retirement closes active assignments; disposal is final.</p>
     {canEdit && !asset.archivedAt && choices[state]?.length > 0 && <form onSubmit={e => { e.preventDefault(); save.mutate() }} className="lifecycle-form">

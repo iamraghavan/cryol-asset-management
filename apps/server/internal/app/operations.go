@@ -341,6 +341,10 @@ func changeLifecycle(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool)
 	if !decode(w, r, &input) {
 		return
 	}
+	if input.State == "disposed" && !user.Can("assets.archive") {
+		fail(w, r, 403, "DISPOSAL_ACCESS_DENIED", "Asset disposal requires archive permission.")
+		return
+	}
 	if strings.TrimSpace(input.Notes) == "" || len(input.Notes) > 1000 {
 		fail(w, r, 422, "REASON_REQUIRED", "Enter a lifecycle reason of at most 1000 bytes.")
 		return
