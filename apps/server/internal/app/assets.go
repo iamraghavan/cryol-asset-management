@@ -31,15 +31,16 @@ type assetRecord struct {
 	CreatedAt  time.Time  `json:"createdAt"`
 	ArchivedAt *time.Time `json:"archivedAt"`
 	Revision   int        `json:"revision"`
+	LifecycleState string `json:"lifecycleState"`
 }
 
-const assetColumns = "id::text, asset_number, name, serial_number, manufacturer, model, notes, coalesce(to_char(purchase_date, 'YYYY-MM-DD'), ''), created_at, archived_at, revision, tags"
-const assetListColumns = "id::text, asset_number, name, serial_number, manufacturer, model, ''::text, coalesce(to_char(purchase_date, 'YYYY-MM-DD'), ''), created_at, archived_at, revision, tags"
+const assetColumns = "id::text, asset_number, name, serial_number, manufacturer, model, notes, coalesce(to_char(purchase_date, 'YYYY-MM-DD'), ''), created_at, archived_at, revision, tags, lifecycle_state"
+const assetListColumns = "id::text, asset_number, name, serial_number, manufacturer, model, ''::text, coalesce(to_char(purchase_date, 'YYYY-MM-DD'), ''), created_at, archived_at, revision, tags, lifecycle_state"
 
 func scanAsset(row pgx.Row) (assetRecord, error) {
 	var item assetRecord
 	err := row.Scan(&item.ID, &item.Number, &item.Name, &item.Serial, &item.Manufacturer, &item.Model,
-		&item.Notes, &item.PurchaseDate, &item.CreatedAt, &item.ArchivedAt, &item.Revision, &item.Tags)
+		&item.Notes, &item.PurchaseDate, &item.CreatedAt, &item.ArchivedAt, &item.Revision, &item.Tags, &item.LifecycleState)
 	return item, err
 }
 
@@ -260,7 +261,7 @@ func changeArchive(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, a
 	}
 	item, err := scanAsset(pool.QueryRow(r.Context(), `WITH changed AS (
 UPDATE asset SET archived_at=CASE WHEN $3::boolean THEN now() ELSE NULL END, revision=revision+1
-WHERE id=$1 AND revision=$2 AND (archived_at IS NULL)=$3 RETURNING *
+WHERE id=$1 AND revision=$2 AND (archived_at IS NULL)=$3 AND (NOT $3 OR NOT EXISTS(SELECT 1 FROM asset_assignment WHERE asset_id=asset.id AND returned_at IS NULL)) RETURNING *
 ), audited AS (INSERT INTO audit_log (actor_id,event) SELECT $4,$5::text || id::text FROM changed)
 SELECT `+assetColumns+" FROM changed", id, input.Revision, archive, user.ID, event))
 	respondAssetChange(w, r, item, err, 200)

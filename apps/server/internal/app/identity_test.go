@@ -46,6 +46,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 		MountIdentity(r, pool)
 		MountAssets(r, pool)
 		MountAgents(r, pool)
+		MountOperations(r, pool)
 	})
 	var cookie *http.Cookie
 	call := func(method, path, payload, origin string, want int) *httptest.ResponseRecorder {

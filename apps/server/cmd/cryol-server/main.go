@@ -70,6 +70,7 @@ func run(ctx context.Context, log *slog.Logger) error {
 		app.MountIdentity(r, pool)
 		app.MountAssets(r, pool)
 		app.MountAgents(r, pool)
+		app.MountOperations(r, pool)
 	})
 	if cert == "" {
 		local := handler
