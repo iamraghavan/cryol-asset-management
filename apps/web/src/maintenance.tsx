@@ -42,6 +42,7 @@ export function Maintenance({ mode, permissions }: { mode: MaintenanceMode; perm
   const info = config[mode]
   const client = useQueryClient()
   const [page, setPage] = useState(1)
+  const [historyID, setHistoryID] = useState<string | null>(null)
   const [search, setSearch] = useState('')
   const [editor, setEditor] = useState<{ kind: EditorKind; row: Row } | null>(null)
   const q = useDebounced(search.trim())
@@ -58,12 +59,12 @@ export function Maintenance({ mode, permissions }: { mode: MaintenanceMode; perm
   })
   const columns = useMemo<ColumnDef<Row>[]>(() => [
     ...info.columns.map(key => ({ accessorKey: key, header: labels[key] ?? key, cell: ({ row }: { row: { original: Row } }) => display(row.original[key]) })),
-    ...(canWrite ? [{ id: 'actions', header: 'Actions', cell: ({ row }: { row: { original: Row } }) => {
+    ...(canWrite || mode === 'work-orders' ? [{ id: 'actions', header: 'Actions', cell: ({ row }: { row: { original: Row } }) => {
       const record = row.original
       if (mode === 'notifications') return !record.readAt && <button disabled={action.isPending} onClick={() => action.mutate(record)}>Mark read</button>
       if (mode === 'jobs') return record.state === 'failed' && <button disabled={action.isPending} onClick={() => action.mutate(record)}>Retry job</button>
       if (mode === 'movements') return null
-      if (mode === 'work-orders' && ['completed', 'cancelled'].includes(String(record.status))) return <span>Closed</span>
+      if (mode === 'work-orders') return <div className="row-actions"><button onClick={() => setHistoryID(String(record.id))}>History</button>{canWrite && !['completed', 'cancelled'].includes(String(record.status)) && <button onClick={() => setEditor({ kind: mode, row: record })}>Edit</button>}</div>
       return <div className="row-actions"><button onClick={() => setEditor({ kind: mode, row: record })}>Edit</button>{mode === 'plans' && Boolean(record.metric) && <button onClick={() => setEditor({ kind: 'readings', row: { id: record.id, unit: record.unit } })}>Record condition</button>}</div>
     } }] : []),
   ], [info, canWrite, mode, action])
@@ -82,6 +83,7 @@ export function Maintenance({ mode, permissions }: { mode: MaintenanceMode; perm
       {!!list.data?.items.length && <DataTable rows={list.data.items} columns={columns} label={info.title} />}
       <div className="table-pagination"><span>Page {page} · Up to 50 records</span><button disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button><button disabled={!list.data?.hasNext} onClick={() => setPage(page + 1)}>Next</button></div>
     </section>
+    {historyID && <WorkOrderHistory id={historyID} onClose={() => setHistoryID(null)} />}
     {editor && <MaintenanceEditor key={editor.kind + String(editor.row.id ?? 'new')} kind={editor.kind} initial={editor.row} onClose={() => setEditor(null)} onSaved={async () => { setEditor(null); await refresh() }} />}
   </>
 }
@@ -140,8 +142,8 @@ function MaintenanceEditor({ kind, initial, onClose, onSaved }: { kind: EditorKi
     <form className="drawer-form" onSubmit={event => { event.preventDefault(); setError(''); save.mutate() }}>
       <fieldset className="drawer-body field-grid" disabled={save.isPending}>
         {fields.map(f => <label className="field-wide" key={f.key}>{f.label}
-          {f.options ? <select value={String(values[f.key] ?? f.options[0])} onChange={event => { setDirty(true); setValues(v => ({ ...v, [f.key]: event.target.value })) }}>{f.options.map(option => <option key={option} value={option}>{option.replaceAll('_', ' ')}</option>)}</select>
-            : ['asset', 'employee', 'location', 'part', 'stock', 'work-order'].includes(f.kind ?? '') ? <MaintenancePicker kind={f.kind ?? ''} required={f.required} value={String(values[f.key] ?? '')} disabled={editing && kind === 'asset-details' && f.key === 'assetId'} onChange={value => { setDirty(true); setValues(v => ({ ...v, [f.key]: value })) }} />
+          {f.options ? <select value={String(values[f.key] ?? f.options[0])} onChange={event => { setDirty(true); setValues(v => ({ ...v, [f.key]: event.target.value })) }}>{(kind === 'work-orders' && !editing && f.key === 'status' ? ['open'] : f.options).map(option => <option key={option} value={option}>{option.replaceAll('_', ' ')}</option>)}</select>
+            : ['asset', 'employee', 'location', 'part', 'stock', 'work-order'].includes(f.kind ?? '') ? <MaintenancePicker label={f.label} kind={f.kind ?? ''} required={f.required} value={String(values[f.key] ?? '')} disabled={editing && kind === 'asset-details' && f.key === 'assetId'} onChange={value => { setDirty(true); setValues(v => ({ ...v, [f.key]: value })) }} />
             : f.kind === 'textarea' || f.kind === 'json' ? <textarea maxLength={16000} required={f.required} value={String(values[f.key] ?? '')} onChange={event => { setDirty(true); setValues(v => ({ ...v, [f.key]: event.target.value })) }} />
             : <input type={f.kind === 'amount' || f.kind === 'threshold' ? 'number' : f.kind ?? 'text'} step={f.kind === 'number' ? 1 : 'any'} maxLength={4000} required={f.required} checked={f.kind === 'checkbox' ? Boolean(values[f.key]) : undefined} value={f.kind === 'checkbox' ? undefined : String(values[f.key] ?? '')} onChange={event => { setDirty(true); setValues(v => ({ ...v, [f.key]: f.kind === 'checkbox' ? event.target.checked : event.target.value })) }} />}
         </label>)}
@@ -151,14 +153,14 @@ function MaintenanceEditor({ kind, initial, onClose, onSaved }: { kind: EditorKi
     </form>
   </RecordDrawer>
 }
-function MaintenancePicker({ kind, value, required, disabled, onChange }: { kind: string; value: string; required?: boolean; disabled?: boolean; onChange: (value: string) => void }) {
+function MaintenancePicker({ kind, value, required, disabled, onChange, label }: { label: string; kind: string; value: string; required?: boolean; disabled?: boolean; onChange: (value: string) => void }) {
   const [search, setSearch] = useState('')
   const q = useDebounced(search)
   const paths: Record<string, string> = { asset: '/assets', employee: '/operations/employees', location: endpoint('locations'), part: endpoint('parts'), stock: endpoint('stock'), 'work-order': endpoint('work-orders') }
   const list = useQuery({ queryKey: ['maintenance', 'picker', kind, q], retry: false, queryFn: ({ signal }) => request<{ items: Row[]; hasNext: boolean }>(paths[kind] + '?' + new URLSearchParams({ q }), 'GET', undefined, signal) })
   return <span className="record-picker">
     <input aria-label={'Search ' + kind + ' choices'} disabled={disabled} value={search} maxLength={120} placeholder="Search choices" onChange={event => setSearch(event.target.value)} />
-    <select required={required} disabled={disabled} value={value} onChange={event => onChange(event.target.value)}>
+    <select aria-label={label} required={required} disabled={disabled} value={value} onChange={event => onChange(event.target.value)}>
       <option value="">Select…</option>
       {value && !list.data?.items.some(row => row.id === value) && <option value={value}>Current selection</option>}
       {list.data?.items.map(row => <option key={String(row.id)} value={String(row.id)}>{[row.sku ?? row.number ?? row.code, row.title ?? row.name, row.location, row.quantity == null ? '' : 'Qty ' + row.quantity].filter(Boolean).join(' · ')}</option>)}
@@ -166,4 +168,18 @@ function MaintenancePicker({ kind, value, required, disabled, onChange }: { kind
     {list.isError && <small role="alert">{list.error.message}</small>}
     {list.data?.hasNext && <small>Search to narrow the first 50 choices.</small>}
   </span>
+}
+
+function WorkOrderHistory({ id, onClose }: { id: string; onClose: () => void }) {
+  const history = useQuery({
+    queryKey: ['maintenance', 'work-order-history', id], retry: false,
+    queryFn: ({ signal }) => request<{ items: Row[] }>('/maintenance/work-orders/' + id + '/history', 'GET', undefined, signal),
+  })
+  return <RecordDrawer title="Work order history" description="The most recent 50 status changes, including automated creation and completion evidence." onClose={onClose}>
+    <div className="drawer-body">
+      {history.isPending && <p role="status">Loading progress history…</p>}
+      {history.isError && <p role="alert">{history.error.message}</p>}
+      <ol className="work-order-history">{history.data?.items.map(row => <li key={String(row.id)}><strong>{String(row.previousStatus || 'Created')} → {String(row.status)}</strong><p>{String(row.actor)} · {String(row.occurredAt)}</p>{row.notes ? <p>{String(row.notes)}</p> : null}</li>)}</ol>
+    </div>
+  </RecordDrawer>
 }

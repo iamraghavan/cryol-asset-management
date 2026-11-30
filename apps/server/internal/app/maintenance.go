@@ -36,6 +36,12 @@ var skillPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._:-]{0,63}$`)
 func MountMaintenance(r chi.Router, pool *pgxpool.Pool) {
 	r.Group(func(r chi.Router) {
 		r.Use(http.NewCrossOriginProtection().Handler)
+ r.Get("/api/v1/maintenance/work-orders/{id}/history",func(w http.ResponseWriter,r *http.Request){
+ if _,ok:=authorize(w,r,pool,"maintenance.read");!ok{return}
+ id:=chi.URLParam(r,"id");if !validOperationID(id){fail(w,r,400,"INVALID_ID","Invalid work order identifier.");return}
+ serveOperationRows(w,r,pool,`SELECT jsonb_build_object('id',e.id,'previousStatus',e.previous_status,'status',e.status,'notes',e.notes,'actor',coalesce(u.username,'Automation'),'occurredAt',e.occurred_at)
+ FROM work_order_event e LEFT JOIN app_user u ON u.id=e.actor_id WHERE e.work_order_id=$1 ORDER BY e.id DESC LIMIT 50`,id)
+ })
  r.Get("/api/v1/maintenance/summary",func(w http.ResponseWriter,r *http.Request){
  if _,ok:=authorize(w,r,pool,"maintenance.read");!ok{return}
  summary,err:=dbsql.New(pool).MaintenanceSummary(r.Context())
@@ -159,7 +165,8 @@ func writeMaintenance(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool
 	}
 	ctx := r.Context()
 	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "SELECT id FROM organization WHERE id=cryol_organization_id() FOR UPDATE"); err != nil {
+		if _,err:=tx.Exec(ctx,"SELECT set_config('cryol.actor_id',$1,true)",user.ID);err!=nil{return err}
+ if _, err := tx.Exec(ctx, "SELECT id FROM organization WHERE id=cryol_organization_id() FOR UPDATE"); err != nil {
 			return err
 		}
 		nullable := func(value string) any {

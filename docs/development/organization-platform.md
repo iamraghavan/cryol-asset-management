@@ -40,7 +40,7 @@ its origin or organization. Existing agents without a slug continue in default.
 
 ## Maintenance platform
 
-Schema 10 and the Maintenance workspace add work orders, qualification expiry checks, storerooms,
+Schema 11 and the Maintenance workspace add work orders, qualification expiry checks, storerooms,
 stock movements, asset hierarchy/financial/warranty/specification records, plans and condition readings.
 PostgreSQL durable outbox events are processed by organization-bound Redis/BullMQ queues with
 idempotency, retries and lost-job reconciliation. The dashboard uses a sqlc-generated aggregate query.

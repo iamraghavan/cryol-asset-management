@@ -1,6 +1,6 @@
 # Maintenance and stock operations
 
-Schema 10 adds organization-scoped locations/storerooms, asset hierarchy and financial/warranty
+Schema 11 adds organization-scoped locations/storerooms, asset hierarchy and financial/warranty
 details, technician qualifications, work orders, spare parts, stock balances and an immutable API ledger.
 Stock quantities are whole units. Record a receipt, issue or transfer; do not edit a balance.
 Each movement requires a client-generated UUID; identical retries are idempotent, conflicting retries fail.
@@ -11,8 +11,8 @@ Initial empty stock at/below its reorder level is an episode.
 Work orders support planned/unplanned/reactive/corrective types, priorities, technician assignments,
 open/assigned/in_progress/on_hold/completed/cancelled states, optimistic revisions and completion notes.
 An assigned technician must be active and hold the required unexpired qualification.
-Completed/cancelled orders are retained unchanged. Complete or cancel open work before retiring an asset;
-reassign active work before offboarding a technician.
+Completed/cancelled orders are retained unchanged. Status progress events retain actor, timestamp and completion evidence; a read-only history drawer is available even for closed orders. Complete or cancel open work before retiring an asset;
+reassign active work before offboarding a technician. Retirement/disposal/archive disables maintenance plans; reactivation requires an administrator to re-enable appropriate plans.
 Manual actual cost excludes spare-part issues; analytics include ledger issues separately and group currencies.
 Repair elapsed hours include time on hold; they are elapsed duration, not technician effort.
 

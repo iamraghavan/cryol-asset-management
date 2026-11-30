@@ -63,3 +63,5 @@ jobs:
 # Normalize maintenance handlers after introducing schema 10.
 
 # Normalize final aggregate handler and verified upgrade test.
+
+# Refresh schema snapshot for work order progress evidence (schema 11).

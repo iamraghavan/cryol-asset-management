@@ -287,7 +287,8 @@ func changeArchive(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, a
 	item, err := scanAsset(pool.QueryRow(r.Context(), `WITH guard AS MATERIALIZED(SELECT id FROM organization WHERE id=cryol_organization_id() FOR UPDATE), changed AS (
 UPDATE asset SET archived_at=CASE WHEN $3::boolean THEN now() ELSE NULL END, revision=revision+1
 WHERE EXISTS(SELECT 1 FROM guard) AND id=$1 AND revision=$2 AND (archived_at IS NULL)=$3 AND (NOT $3 OR NOT EXISTS(SELECT 1 FROM work_order WHERE asset_id=asset.id AND status NOT IN ('completed','cancelled'))) AND (NOT $3 OR NOT EXISTS(SELECT 1 FROM asset_assignment WHERE asset_id=asset.id AND returned_at IS NULL)) RETURNING *
-), audited AS (INSERT INTO audit_log (actor_id,event) SELECT $4,$5::text || id::text FROM changed)
+), stopped AS(UPDATE maintenance_plan SET enabled=false WHERE $3::boolean AND asset_id IN(SELECT id FROM changed)),
+ audited AS (INSERT INTO audit_log (actor_id,event) SELECT $4,$5::text || id::text FROM changed)
 SELECT `+assetColumns+" FROM changed", id, input.Revision, archive, user.ID, event))
 	respondAssetChange(w, r, item, err, 200)
 }
