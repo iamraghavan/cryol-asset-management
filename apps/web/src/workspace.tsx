@@ -11,6 +11,8 @@ import { dashboardKey } from './lib/inventory'
 import { Assets } from './asset-registry'
 import { Agents } from './agent-console'
 import { OrganizationSwitcher, SSOSignIn } from './components/organization-switcher'
+import { Maintenance } from './maintenance'
+import type { MaintenanceMode } from './maintenance'
 import { Operations } from './operations'
 import type { OperationsMode } from './operations'
 
@@ -23,7 +25,7 @@ type Profile = {
 const accountKey = ['account']
 const profileKey = ['organization-profile']
 
-export function Workspace({ page = "organization", mode = "employees" }: { page?: "dashboard" | "assets" | "agents" | "organization" | "operations"; mode?: OperationsMode }) {
+export function Workspace({ page = "organization", mode = "employees", maintenanceMode = "work-orders" }: { page?: "dashboard" | "assets" | "agents" | "organization" | "operations" | "maintenance"; mode?: OperationsMode; maintenanceMode?: MaintenanceMode }) {
   const client = useQueryClient()
   const account = useQuery({
     queryKey: accountKey,
@@ -46,6 +48,8 @@ export function Workspace({ page = "organization", mode = "employees" }: { page?
       client.removeQueries({ queryKey: ['agents'] })
       client.removeQueries({ queryKey: ['enrollment-policy'] })
       client.removeQueries({ queryKey: ['operations'] })
+ client.removeQueries({ queryKey: ['maintenance'] })
+ client.removeQueries({ queryKey: ['sso-link'] })
     },
   })
   if (account.data) {
@@ -61,6 +65,7 @@ export function Workspace({ page = "organization", mode = "employees" }: { page?
         {page === 'agents' && (permissions.includes('agents.read')
           ? <Agents permissions={permissions} />
           : <p>You do not have permission to view agents.</p>)}
+        {page === 'maintenance' && <Maintenance key={maintenanceMode} mode={maintenanceMode} permissions={permissions} />}
         {page === 'operations' && <Operations key={mode} mode={mode} permissions={permissions} />}
         {page === 'organization' && (permissions.includes('settings.read')
           ? <Organization canEdit={permissions.includes('settings.manage')} />

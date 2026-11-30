@@ -5,6 +5,7 @@ import { createBrowserRouter, Link, Navigate, Outlet, RouterProvider } from 'rea
 import '@fontsource/inter/latin-400.css'
 import '@fontsource/inter/latin-600.css'
 import { SystemStatus } from './system-status'
+import { maintenanceModes } from './lib/maintenance-routes'
 import { Workspace } from './workspace'
 import type { OperationsMode } from './operations'
 import './styles.css'
@@ -42,6 +43,7 @@ const router = createBrowserRouter([{
         ...(['departments', 'employees', 'assignments', 'licenses', 'allocations', 'hardware', 'software', 'changes', 'accounts'] as OperationsMode[]).map(mode => ({
           path: 'operations/' + mode, element: <Workspace page="operations" mode={mode} />,
         })),
+        ...maintenanceModes.map(maintenanceMode => ({ path: 'maintenance/' + maintenanceMode, element: <Workspace page="maintenance" maintenanceMode={maintenanceMode} /> })),
         { path: 'settings', children: [
           { index: true, element: <Navigate to="organization" replace /> },
           { path: 'organization', element: <Workspace /> },

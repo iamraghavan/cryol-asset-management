@@ -48,8 +48,8 @@ func testMaintenanceOperations(t *testing.T, a, b *pgxpool.Pool) {
 	roomB := call("POST", "locations", maintenanceInput{Code: "STORE-B", Name: "Store B", Storeroom: true, ParentID: room}, 200)
 	call("PUT", "locations/"+room, maintenanceInput{Code: "STORE-A", Name: "Store A", Storeroom: true, ParentID: roomB}, 409)
 	part := call("POST", "parts", maintenanceInput{SKU: "MEM-1", Name: "Memory module", UnitCost: "25.50", Currency: "USD", Critical: true}, 200)
-	stock := call("POST", "stock", maintenanceInput{AssetID: part, LocationID: room, ReorderLevel: 2}, 200)
-	stockB := call("POST", "stock", maintenanceInput{AssetID: part, LocationID: roomB, ReorderLevel: 0}, 200)
+	stock := call("POST", "stock", maintenanceInput{PartID: part, LocationID: room, ReorderLevel: 2}, 200)
+	stockB := call("POST", "stock", maintenanceInput{PartID: part, LocationID: roomB, ReorderLevel: 0}, 200)
 	movementID := func() string {
 		var id string
 		if err := a.QueryRow(ctx, "SELECT gen_random_uuid()::text").Scan(&id); err != nil {

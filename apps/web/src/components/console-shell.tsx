@@ -6,12 +6,13 @@ import type { ReactNode } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router'
 import { OrganizationSwitcher } from './organization-switcher'
 import { useUIState } from '../lib/ui-state'
+import { maintenanceModes, maintenanceLabels } from '../lib/maintenance-routes'
 import { request } from '../lib/api'
 import { useDebounced } from '../lib/inventory'
 import type { AssetPage } from '../lib/inventory'
 
 export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, children }: {
-  page: 'dashboard' | 'assets' | 'agents' | 'organization' | 'operations'; user: string; permissions: string[];
+  page: 'dashboard' | 'assets' | 'agents' | 'organization' | 'operations' | 'maintenance'; user: string; permissions: string[];
   signingOut: boolean; onSignOut: () => void; children: ReactNode
 }) {
   const compact = useUIState(state => state.compact)
@@ -59,6 +60,9 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
             {permissions.includes('software.read') && <NavLink to="/console/operations/software" title="Software report"><Monitor /><span className="nav-label">Software report</span></NavLink>}
             {permissions.includes('hardware.read') && permissions.includes('software.read') && <NavLink to="/console/operations/changes" title="Inventory changes"><Activity /><span className="nav-label">Inventory changes</span></NavLink>}
           </>}
+          {permissions.includes('maintenance.read') && <details open><summary title="Maintenance"><Boxes /><span className="nav-label">Maintenance</span><ChevronDown className="group-chevron" /></summary>
+            {maintenanceModes.map(mode => <NavLink key={mode} to={'/console/maintenance/' + mode} title={maintenanceLabels[mode]}><Boxes /><span className="nav-label">{maintenanceLabels[mode]}</span></NavLink>)}
+          </details>}
           <details open>
             <summary title="Administration"><Building2 /><span className="nav-label">Administration</span><ChevronDown className="group-chevron" /></summary>
             {canSettings && <NavLink to="/console/settings/organization" title="Organization settings"><Building2 /><span className="nav-label">Organization settings</span></NavLink>}
@@ -76,7 +80,7 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
           <nav className="top-crumb" aria-label="Breadcrumb">
             <Link to="/console/dashboard">Console</Link>
             <span aria-hidden="true">/</span>
-            <span aria-current="page">{{ dashboard: 'Dashboard', assets: 'Assets', agents: 'Endpoint agents', organization: 'Organization settings', operations: 'Operations' }[page]}</span>
+            <span aria-current="page">{{ dashboard: 'Dashboard', assets: 'Assets', agents: 'Endpoint agents', organization: 'Organization settings', operations: 'Operations', maintenance: 'Maintenance' }[page]}</span>
           </nav>
           <div className="top-actions">
  <OrganizationSwitcher />
