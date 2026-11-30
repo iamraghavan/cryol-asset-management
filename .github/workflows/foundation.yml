@@ -44,7 +44,8 @@ jobs:
               formatted = subprocess.check_output(['gofmt', str(path)], text=True)
               if current != formatted:
                   changed = True
-                  print('CRYOL_FORMATTED_FILE ' + json.dumps({'path': 'apps/server/' + path.as_posix(), 'content': formatted}))
+                  for index in range(0, len(formatted), 3000):
+                      print('CRYOL_FORMATTED_FILE ' + json.dumps({'path': 'apps/server/' + path.as_posix(), 'part': index // 3000, 'content': formatted[index:index + 3000]}))
           if changed:
               sys.exit('Go formatting differs. Run gofmt on the listed files.')
           PY

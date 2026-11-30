@@ -15,23 +15,23 @@ import (
 )
 
 type assetFields struct {
-	Name         string `json:"name"`
-	Serial       string `json:"serial"`
-	Manufacturer string `json:"manufacturer"`
-	Model        string `json:"model"`
-	Notes        string `json:"notes"`
-	PurchaseDate string `json:"purchaseDate"`
-	Tags []string `json:"tags"`
+	Name         string   `json:"name"`
+	Serial       string   `json:"serial"`
+	Manufacturer string   `json:"manufacturer"`
+	Model        string   `json:"model"`
+	Notes        string   `json:"notes"`
+	PurchaseDate string   `json:"purchaseDate"`
+	Tags         []string `json:"tags"`
 }
 
 type assetRecord struct {
 	ID     string `json:"id"`
 	Number string `json:"number"`
 	assetFields
-	CreatedAt  time.Time  `json:"createdAt"`
-	ArchivedAt *time.Time `json:"archivedAt"`
-	Revision   int        `json:"revision"`
-	LifecycleState string `json:"lifecycleState"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	ArchivedAt     *time.Time `json:"archivedAt"`
+	Revision       int        `json:"revision"`
+	LifecycleState string     `json:"lifecycleState"`
 }
 
 const assetColumns = "id::text, asset_number, name, serial_number, manufacturer, model, notes, coalesce(to_char(purchase_date, 'YYYY-MM-DD'), ''), created_at, archived_at, revision, tags, lifecycle_state"
@@ -161,11 +161,11 @@ ORDER BY id DESC LIMIT 25`, item.ID)
 		return
 	}
 	type owner struct {
-		EmployeeID string `json:"employeeId"`
-		EmployeeName string `json:"employeeName"`
-		EmployeeNumber string `json:"employeeNumber"`
-		Department string `json:"department"`
-		AssignedAt time.Time `json:"assignedAt"`
+		EmployeeID     string    `json:"employeeId"`
+		EmployeeName   string    `json:"employeeName"`
+		EmployeeNumber string    `json:"employeeNumber"`
+		Department     string    `json:"department"`
+		AssignedAt     time.Time `json:"assignedAt"`
 	}
 	var ownership *owner
 	if user.Can("people.read") {
@@ -173,18 +173,18 @@ ORDER BY id DESC LIMIT 25`, item.ID)
 		err := pool.QueryRow(r.Context(), `SELECT e.id::text,e.name,e.employee_number,coalesce(d.name,''),x.assigned_at
 FROM asset_assignment x JOIN employee e ON e.id=x.employee_id LEFT JOIN department d ON d.id=e.department_id
 WHERE x.asset_id=$1 AND x.returned_at IS NULL`, item.ID).
-			Scan(&current.EmployeeID,&current.EmployeeName,&current.EmployeeNumber,&current.Department,&current.AssignedAt)
+			Scan(&current.EmployeeID, &current.EmployeeName, &current.EmployeeNumber, &current.Department, &current.AssignedAt)
 		if err == nil {
 			ownership = &current
 		} else if !errors.Is(err, pgx.ErrNoRows) {
-			fail(w,r,503,"OWNERSHIP_UNAVAILABLE","Current ownership is temporarily unavailable.")
+			fail(w, r, 503, "OWNERSHIP_UNAVAILABLE", "Current ownership is temporarily unavailable.")
 			return
 		}
 	}
 	reply(w, 200, struct {
 		assetRecord
-		History []activity `json:"history"`
-		Ownership *owner `json:"ownership,omitempty"`
+		History   []activity `json:"history"`
+		Ownership *owner     `json:"ownership,omitempty"`
 	}{item, events, ownership})
 }
 

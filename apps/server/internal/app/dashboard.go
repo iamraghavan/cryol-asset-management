@@ -22,8 +22,8 @@ FROM asset`).Scan(&total, &archived, &unclassified, &missingSerial)
 		return
 	}
 	type classification struct {
-		Tag string `json:"tag"`
-		AssetCount int64 `json:"assetCount"`
+		Tag           string `json:"tag"`
+		AssetCount    int64  `json:"assetCount"`
 		EndpointCount *int64 `json:"endpointCount,omitempty"`
 	}
 	rows, err := pool.Query(r.Context(), `SELECT t.tag,count(DISTINCT a.id),count(DISTINCT e.id)
@@ -53,7 +53,7 @@ GROUP BY t.tag ORDER BY count(DISTINCT a.id) DESC,t.tag LIMIT 24`)
 		tags = []classification{}
 	}
 	reply(w, 200, map[string]any{
-		"totalAssets": total, "activeAssets": total-archived, "archivedAssets": archived,
+		"totalAssets": total, "activeAssets": total - archived, "archivedAssets": archived,
 		"unclassifiedAssets": unclassified, "missingSerialAssets": missingSerial, "tags": tags,
 	})
 }
