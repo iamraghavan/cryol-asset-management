@@ -40,6 +40,7 @@ func testBusinessOperations(t *testing.T,handler http.Handler,call func(string,s
 	call("POST","/operations/allocations",`{"licenseId":"`+license+`","employeeId":"`+other+`"}`,"",409)
 	call("PUT","/operations/employees/"+employee,`{"name":"Jane","code":"E-001","active":false}`,"",409)
 	if result:=call("GET","/operations/licenses","","",200);!strings.Contains(result.Body.String(),`"allocated":1`){t.Fatal("allocated seat count missing")}
+	if result:=call("GET","/operations/summary","","",200);!strings.Contains(result.Body.String(),`"allocatedSeats":1`){t.Fatal("business summary omitted allocated seats")}
 	call("PUT","/operations/allocations/"+allocation,"{}","",200)
 	call("PUT","/operations/employees/"+employee,`{"name":"Jane","code":"E-001","active":false}`,"",200)
 	call("POST","/operations/allocations",`{"licenseId":"`+license+`","employeeId":"`+employee+`"}`,"",409)

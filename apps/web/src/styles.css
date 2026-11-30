@@ -321,3 +321,5 @@ input[type=checkbox] { width: 16px; height: 16px; margin: 0; accent-color: var(-
 .lifecycle-form { display: grid; gap: 10px; margin: 12px 0; }
 .lifecycle-form label { display: grid; gap: 5px; }
 .lifecycle-form button { justify-self: start; }
+
+.business-summary { margin-top: 24px; }

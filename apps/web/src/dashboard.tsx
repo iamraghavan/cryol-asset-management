@@ -31,6 +31,12 @@ export function Dashboard({ user }: { user: { username: string; permissions: str
     queryKey: ['agents', 'summary'], queryFn: () => request<EndpointSummary>('/agents/summary'),
     enabled: canAgents, refetchInterval: 60_000, retry: false,
   })
+  const business = useQuery({
+    queryKey: ['operations', 'summary'],
+    queryFn: () => request<Record<string, number>>('/operations/summary'),
+    enabled: user.permissions.includes('people.read') || user.permissions.includes('licenses.read'),
+    refetchInterval: 60_000, retry: false,
+  })
   const data = assets.data
   const fleet = endpoints.data
   const activeEndpoints = (fleet?.online ?? 0) + (fleet?.offline ?? 0)
@@ -38,6 +44,7 @@ export function Dashboard({ user }: { user: { username: string; permissions: str
   const refresh = () => {
     if (canAssets) void assets.refetch()
     if (canAgents) void endpoints.refetch()
+    if (user.permissions.includes('people.read') || user.permissions.includes('licenses.read')) void business.refetch()
   }
   return <div className="dashboard">
     <header className="page-heading dashboard-heading">
@@ -57,7 +64,7 @@ export function Dashboard({ user }: { user: { username: string; permissions: str
     <section className="dashboard-metrics" aria-label="Inventory totals">
       {data && <>
         <Metric title="Total assets" value={data.totalAssets} note="All registered records" to="/console/assets" icon={<Boxes size={19} />} />
-        <Metric title="Active assets" value={data.activeAssets ?? 0} note="In the active registry" to="/console/assets?state=active" icon={<Boxes size={19} />} />
+        <Metric title="Active assets" value={data.activeAssets ?? 0} note="Unarchived registry records" to="/console/assets?state=active" icon={<Boxes size={19} />} />
         <Metric title="Archived assets" value={data.archivedAssets ?? 0} note="Retained for audit history" to="/console/assets?state=archived" icon={<Boxes size={19} />} />
       </>}
       {fleet && <>
@@ -96,6 +103,18 @@ export function Dashboard({ user }: { user: { username: string; permissions: str
           {fleet.pendingTokens !== undefined && <Attention title="Pending enrollment tokens" count={fleet.pendingTokens} description="Unexpired tokens that have not been used." />}</>}
       </div>
       <div className="row-actions panel-links">{canAssets && <Link to="/console/assets?state=active">Review active assets <ArrowUpRight size={14} /></Link>}{canAgents && <Link to="/console/agents">Review endpoints <ArrowUpRight size={14} /></Link>}</div>
+    </section>}
+    {business.isError && <p role="alert">{business.error.message} <button onClick={() => void business.refetch()}>Retry business summary</button></p>}
+    {business.data && <section className="dashboard-panel business-summary" aria-label="People and entitlements">
+      <header className="panel-heading"><div><h2>People and entitlements</h2><p>Ownership coverage and software renewal priorities.</p></div></header>
+      <div className="attention-grid">
+        {business.data.activeEmployees !== undefined && <Attention title="Active employees" count={business.data.activeEmployees} description={'Across ' + business.data.departments + ' departments.'} />}
+        {business.data.assignedAssets !== undefined && <Attention title="Assigned assets" count={business.data.assignedAssets} description="Assets with an active recorded owner." />}
+        {business.data.allocatedSeats !== undefined && <Attention title="Allocated license seats" count={business.data.allocatedSeats} description={'Of ' + business.data.purchasedSeats + ' purchased seats, including expired entitlements.'} />}
+        {business.data.renewalsDue !== undefined && <Attention title="Renewals due" count={business.data.renewalsDue} description="License entitlements expiring in the next 30 days." />}
+        {business.data.expiredLicenses !== undefined && <Attention title="Expired entitlements" count={business.data.expiredLicenses} description="Review software renewal and allocation records." />}
+      </div>
+      <div className="row-actions panel-links">{user.permissions.includes('people.read') && <Link to="/console/operations/employees">Manage employees</Link>}{user.permissions.includes('licenses.read') && <Link to="/console/operations/licenses">Review licenses</Link>}</div>
     </section>}
     <footer className="dashboard-footer">{canAssets && <Link to="/console/assets">Open asset registry</Link>}<span>{updated ? 'Updated ' + new Date(updated).toLocaleTimeString() + ' · Refreshes every minute' : 'Inventory updates appear here after records are added.'}</span></footer>
     {!canProfile && !canAssets && !canAgents && <p>Your account has no dashboard modules enabled.</p>}

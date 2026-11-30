@@ -95,6 +95,7 @@ function OperationEditor({ mode, initial, onClose, onSaved }: { mode: Operations
   const fields = config[mode].fields.filter(field => !(mode === 'accounts' && ((editing && ['username', 'password'].includes(field.key)) || (!editing && field.key === 'active'))))
   const change = (key: string, value: unknown) => { setValues(current => ({ ...current, [key]: value })); setDirty(true) }
   const save = useMutation({
+    gcTime: 0,
     mutationFn: () => {
       const body = Object.fromEntries(fields.map(field => [field.key, field.type === 'checkbox' ? Boolean(values[field.key]) : field.type === 'number' ? Number(values[field.key]) : String(values[field.key] ?? '')]))
       return request(endpoint(mode) + (editing ? '/' + String(initial.id) : ''), editing ? 'PUT' : 'POST', body)

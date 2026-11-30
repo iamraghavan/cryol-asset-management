@@ -83,6 +83,7 @@ func MountOperations(r chi.Router,pool *pgxpool.Pool) {
 			serveOperationRows(w,r,pool,`SELECT jsonb_build_object('state',state,'previousState',previous_state,'reason',reason,'occurredAt',occurred_at)
 FROM asset_lifecycle_event WHERE asset_id=$1 ORDER BY id DESC LIMIT 50`,id)
 		})
+		r.Get("/api/v1/operations/summary",func(w http.ResponseWriter,r *http.Request){ businessSummary(w,r,pool) })
 		mountReports(r,pool)
 		mountAccounts(r,pool)
 	})
@@ -229,4 +230,31 @@ func changeLifecycle(w http.ResponseWriter,r *http.Request,pool *pgxpool.Pool) {
 	})
 	if err!=nil{operationFailure(w,r,err);return}
 	reply(w,200,map[string]string{"status":"saved"})
+}
+
+func businessSummary(w http.ResponseWriter,r *http.Request,pool *pgxpool.Pool) {
+	user,ok:=authorize(w,r,pool,"");if !ok{return}
+	if !user.Can("people.read")&&!user.Can("licenses.read")&&!user.Can("assets.read") {
+		fail(w,r,403,"ACCESS_DENIED","No business summary modules are enabled.");return
+	}
+	result:=map[string]int64{}
+	if user.Can("people.read") {
+		var employees,active,departments int64
+		if err:=pool.QueryRow(r.Context(),"SELECT count(*),count(*) FILTER(WHERE active),(SELECT count(*) FROM department) FROM employee").Scan(&employees,&active,&departments);err!=nil{operationFailure(w,r,err);return}
+		result["employees"]=employees;result["activeEmployees"]=active;result["departments"]=departments
+	}
+	if user.Can("licenses.read") {
+		var licenses,seats,allocated,expired,due int64
+		if err:=pool.QueryRow(r.Context(),`SELECT count(*),coalesce(sum(seats),0),
+(SELECT count(*) FROM license_allocation WHERE released_at IS NULL),
+count(*) FILTER(WHERE expires_on<current_date),
+count(*) FILTER(WHERE expires_on BETWEEN current_date AND current_date+30) FROM software_license`).Scan(&licenses,&seats,&allocated,&expired,&due);err!=nil{operationFailure(w,r,err);return}
+		result["licenses"]=licenses;result["purchasedSeats"]=seats;result["allocatedSeats"]=allocated;result["expiredLicenses"]=expired;result["renewalsDue"]=due
+	}
+	if user.Can("assets.read") {
+		var assigned int64
+		if err:=pool.QueryRow(r.Context(),"SELECT count(*) FROM asset_assignment WHERE returned_at IS NULL").Scan(&assigned);err!=nil{operationFailure(w,r,err);return}
+		result["assignedAssets"]=assigned
+	}
+	reply(w,200,result)
 }
