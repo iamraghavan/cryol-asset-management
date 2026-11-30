@@ -1,5 +1,6 @@
 import { Queue, Worker } from 'bullmq'
 import pg from 'pg'
+import Redis from 'ioredis'
 import { z } from 'zod'
 
 const identifier = z.string().uuid()
@@ -25,8 +26,12 @@ export async function createTenantWorker({ databaseURL, redisURL, instanceID, or
   const own = await pool.query('SELECT slug FROM organization WHERE id=cryol_organization_id()')
   if (own.rows[0]?.slug !== organization.slug) { await pool.end(); throw new Error('Worker organization does not match database') }
   const prefix = 'cryolq-' + instanceID + '-' + organization.id
+  const producerConnection = new Redis(redisURL, { maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1000 })
+  const workerConnection = new Redis(redisURL, { maxRetriesPerRequest: null, connectTimeout: 3000 })
+  producerConnection.on('error', () => reportError('QUEUE_UNAVAILABLE'))
+  workerConnection.on('error', () => reportError('WORKER_UNAVAILABLE'))
   const queue = new Queue('maintenance', {
-    prefix, connection: { url: redisURL, maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 1000 },
+    prefix, connection: producerConnection,
     defaultJobOptions: { attempts: 5, backoff: { type: 'exponential', delay: 2000 }, removeOnComplete: { age: 86400, count: 10000 }, removeOnFail: { age: 604800, count: 10000 } },
   })
   queue.on('error', () => reportError('QUEUE_UNAVAILABLE'))
@@ -36,7 +41,7 @@ export async function createTenantWorker({ databaseURL, redisURL, instanceID, or
     // No tenant selector, SQL, credentials or action details are trusted from Redis.
     const result = await pool.query('SELECT cryol_process_event($1) AS completed', [outboxID])
     if (!result.rows[0]?.completed) throw new Error('OUTBOX_NOT_FOUND')
-  }, { prefix, connection: { url: redisURL, maxRetriesPerRequest: null }, concurrency: 2 })
+  }, { prefix, connection: workerConnection, concurrency: 2 })
   worker.on('error', () => reportError('WORKER_UNAVAILABLE'))
   worker.on('failed', (job) => {
     if (!job) return
@@ -68,6 +73,6 @@ export async function createTenantWorker({ databaseURL, redisURL, instanceID, or
   void tick()
   return {
     pool, queue, worker, tick,
-    async close() { clearInterval(timer); await worker.close(); await queue.close(); await pool.end() },
+    async close() { clearInterval(timer); await worker.close(); await queue.close(); producerConnection.disconnect(); workerConnection.disconnect(); await pool.end() },
   }
 }

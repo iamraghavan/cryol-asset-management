@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/cryol/cryol-asset-management/apps/server/internal/auth"
-"github.com/cryol/cryol-asset-management/apps/server/internal/database/dbsql"
+	"github.com/cryol/cryol-asset-management/apps/server/internal/database/dbsql"
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -140,8 +140,8 @@ func testMaintenanceOperations(t *testing.T, a, b *pgxpool.Pool) {
 	if err := a.QueryRow(ctx, "SELECT count(*) FROM work_order WHERE source_event_id=$1", dueEvent).Scan(&count); err != nil || count != 1 {
 		t.Fatalf("duplicate scheduled work orders: %d %v", count, err)
 	}
-	readingValue:=90.0
- reading := maintenanceInput{IdempotencyKey: movementID(), Value: &readingValue, Unit: "C", ObservedAt: time.Now().UTC().Format(time.RFC3339)}
+	readingValue := 90.0
+	reading := maintenanceInput{IdempotencyKey: movementID(), Value: &readingValue, Unit: "C", ObservedAt: time.Now().UTC().Format(time.RFC3339)}
 	call("POST", "plans/"+plan+"/readings", reading, 200)
 	call("POST", "plans/"+plan+"/readings", reading, 200)
 	*reading.Value = 100
@@ -152,29 +152,50 @@ func testMaintenanceOperations(t *testing.T, a, b *pgxpool.Pool) {
 		t.Fatalf("condition cooldown failed: %d %v", count, err)
 	}
 	var adminID string
- if err:=a.QueryRow(ctx,"SELECT id::text FROM app_user WHERE username='same-admin'").Scan(&adminID);err!=nil {t.Fatal(err)}
- if _,err:=auth.CreateAccount(ctx,a,"sensor-integration",[]byte("temporary sensor passphrase"),"condition-integration",adminID);err!=nil {t.Fatal(err)}
- adminToken:=token
- token,err=auth.Login(ctx,a,"sensor-integration","temporary sensor passphrase","");if err!=nil {t.Fatal(err)}
- call("GET","plans",maintenanceInput{},403)
- call("POST","parts",maintenanceInput{SKU:"FORBIDDEN",Name:"Forbidden"},403)
- reading.IdempotencyKey=movementID()
- call("POST","plans/"+plan+"/readings",reading,200)
- reading.Value=nil
- call("POST","plans/"+plan+"/readings",reading,409)
- token=adminToken
- if _, err := b.Exec(ctx, "INSERT INTO spare_stock(part_id,location_id) VALUES($1,$2)", part, room); err == nil {
+	if err := a.QueryRow(ctx, "SELECT id::text FROM app_user WHERE username='same-admin'").Scan(&adminID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.CreateAccount(ctx, a, "sensor-integration", []byte("temporary sensor passphrase"), "condition-integration", adminID); err != nil {
+		t.Fatal(err)
+	}
+	adminToken := token
+	token, err = auth.Login(ctx, a, "sensor-integration", "temporary sensor passphrase", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("GET", "plans", maintenanceInput{}, 403)
+	call("POST", "parts", maintenanceInput{SKU: "FORBIDDEN", Name: "Forbidden"}, 403)
+	reading.IdempotencyKey = movementID()
+	call("POST", "plans/"+plan+"/readings", reading, 200)
+	reading.Value = nil
+	call("POST", "plans/"+plan+"/readings", reading, 409)
+	token = adminToken
+	if _, err := b.Exec(ctx, "INSERT INTO spare_stock(part_id,location_id) VALUES($1,$2)", part, room); err == nil {
 		t.Fatal("cross-organization stock references accepted")
 	}
-	call("GET","summary",maintenanceInput{},200)
- var summary struct{Costs []struct{Currency,Amount string}}
- raw,err:=dbsql.New(a).MaintenanceSummary(ctx)
- if err!=nil {t.Fatal(err)}
- if err:=json.Unmarshal(raw,&summary);err!=nil || len(summary.Costs)!=1 || summary.Costs[0].Amount!="12.50" {t.Fatalf("maintenance costs: %s %v",raw,err)}
- otherRaw,err:=dbsql.New(b).MaintenanceSummary(ctx);if err!=nil {t.Fatal(err)}
- var other struct{OpenWorkOrders int;Costs []json.RawMessage}
- if err:=json.Unmarshal(otherRaw,&other);err!=nil || other.OpenWorkOrders!=0 || len(other.Costs)!=0 {t.Fatalf("maintenance summary crossed organizations: %s %v",otherRaw,err)}
- var foreign bool
+	call("GET", "summary", maintenanceInput{}, 200)
+	var summary struct {
+		Costs []struct{ Currency, Amount string }
+	}
+	raw, err := dbsql.New(a).MaintenanceSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &summary); err != nil || len(summary.Costs) != 1 || summary.Costs[0].Amount != "12.50" {
+		t.Fatalf("maintenance costs: %s %v", raw, err)
+	}
+	otherRaw, err := dbsql.New(b).MaintenanceSummary(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var other struct {
+		OpenWorkOrders int
+		Costs          []json.RawMessage
+	}
+	if err := json.Unmarshal(otherRaw, &other); err != nil || other.OpenWorkOrders != 0 || len(other.Costs) != 0 {
+		t.Fatalf("maintenance summary crossed organizations: %s %v", otherRaw, err)
+	}
+	var foreign bool
 	if err := b.QueryRow(ctx, "SELECT cryol_process_event($1)", dueEvent).Scan(&foreign); err != nil || foreign {
 		t.Fatalf("foreign event processed: %v", err)
 	}

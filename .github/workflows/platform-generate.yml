@@ -32,7 +32,7 @@ jobs:
       - name: Resolve platform dependencies
         run: |
           corepack pnpm --filter @cryol/web add --save-exact zustand@5.1.0 echarts@6.1.0
-          corepack pnpm --filter @cryol/worker add --save-exact bullmq@6.7.10 pg@8.16.3 zod@4.3.6
+          corepack pnpm --filter @cryol/worker add --save-exact bullmq@6.7.10 ioredis@6.1.0 pg@8.16.3 zod@4.3.6
           cd apps/server
           go mod tidy
           go run ./cmd/cryol-cli migrate
