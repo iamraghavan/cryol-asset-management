@@ -1,13 +1,30 @@
-name: Platform generated sources
+name: Generated database sources
 on:
+  workflow_dispatch:
   push:
-    branches: [codex/organization-platform]
     paths:
+      - apps/server/migrations/**
+      - apps/server/queries/**
+      - apps/server/sqlc.yaml
+      - apps/server/sqlc-schema.sql
+      - apps/server/internal/database/dbsql/**
+      - apps/server/go.mod
+      - apps/server/go.sum
+      - .github/workflows/platform-generate.yml
+  pull_request:
+    paths:
+      - apps/server/migrations/**
+      - apps/server/queries/**
+      - apps/server/sqlc.yaml
+      - apps/server/sqlc-schema.sql
+      - apps/server/internal/database/dbsql/**
+      - apps/server/go.mod
+      - apps/server/go.sum
       - .github/workflows/platform-generate.yml
 permissions:
   contents: read
 jobs:
-  generate:
+  generated:
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -20,52 +37,35 @@ jobs:
         options: --health-cmd "pg_isready -U cryol_generation" --health-interval 3s --health-timeout 3s --health-retries 20
     env:
       CRYOL_DATABASE_URL: postgres://cryol_generation:generation-ci-only@127.0.0.1:5432/cryol_generation?sslmode=disable
+    defaults:
+      run:
+        working-directory: apps/server
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
       - uses: actions/setup-go@v6
         with:
           go-version-file: apps/server/go.mod
           cache-dependency-path: apps/server/go.sum
-      - name: Resolve platform dependencies
+      - name: Generate schema and typed queries from a migrated disposable database
         run: |
-          corepack pnpm --filter @cryol/web add --save-exact zustand@5.1.0 echarts@6.1.0
-          corepack pnpm --filter @cryol/worker add --save-exact bullmq@6.7.10 ioredis@6.1.0 pg@8.16.3 zod@4.3.6
-          cd apps/server
           go mod tidy
           go run ./cmd/cryol-cli migrate
           docker exec "${{ job.services.postgres.id }}" psql -U cryol_generation -d cryol_generation -At -c "SELECT format('CREATE TABLE %I (%s);',c.relname,string_agg(format('%I %s%s',a.attname,format_type(a.atttypid,a.atttypmod),CASE WHEN a.attnotnull THEN ' NOT NULL' ELSE '' END),',' ORDER BY a.attnum)) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped WHERE n.nspname='public' AND c.relkind='r' GROUP BY c.relname ORDER BY c.relname" > sqlc-schema.sql
           go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
-      - name: Generate formatting and dependency manifest
-        if: ${{ !cancelled() }}
+      - name: Verify generated sources are committed
         run: |
           python3 - <<'PY'
-          import pathlib, subprocess, json
-          paths = ['pnpm-lock.yaml','apps/web/package.json','apps/worker/package.json','apps/server/sqlc-schema.sql','apps/server/go.mod','apps/server/go.sum']
-          paths.extend(str(path) for path in pathlib.Path('apps/server/internal/database/dbsql').glob('*.go'))
-          for path in sorted(pathlib.Path('apps/server').rglob('*.go')):
-              current = path.read_text()
-              formatted = subprocess.check_output(['gofmt',str(path)],text=True)
-              if current != formatted:
-                  path.write_text(formatted)
-                  paths.append(str(path))
-          for path in paths:
-              if not pathlib.Path(path).exists(): continue
-              content=pathlib.Path(path).read_text()
-              for index in range(0,len(content),3000):
-                  print('CRYOL_GENERATED_FILE '+json.dumps({'path':path,'part':index//3000,'content':content[index:index+3000]}))
+          import json, pathlib, subprocess, sys
+          paths=['go.mod','go.sum','sqlc-schema.sql','internal/database/dbsql']
+          changed=subprocess.check_output(['git','diff','--name-only','--',*paths],text=True).splitlines()
+          untracked=subprocess.check_output(['git','ls-files','--others','--exclude-standard','--full-name','--',*paths],text=True).splitlines()
+          changed=sorted(set(changed+untracked))
+          if changed:
+              for name in changed:
+                  path=pathlib.Path('../..') / name
+                  if not path.is_file(): continue
+                  content=path.read_text()
+                  for index in range(0,len(content),3000):
+                      print('CRYOL_GENERATED_FILE '+json.dumps({'path':name,'part':index//3000,'content':content[index:index+3000]}))
+              sys.exit('Generated database sources differ. Regenerate and commit the listed files.')
           PY
-
-# Refresh dependency normalization after importing the Redis client.
-
-# Normalize maintenance handlers after introducing schema 10.
-
-# Normalize final aggregate handler and verified upgrade test.
-
-# Refresh schema snapshot for work order progress evidence (schema 11).
-
-# Normalize enrollment repair safeguards after the organization-context review.
-
-# Normalize business role and scoped condition integration validation.

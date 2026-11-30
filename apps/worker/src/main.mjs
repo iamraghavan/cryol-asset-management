@@ -1,3 +1,4 @@
+import { createServer } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import pg from 'pg'
 import { z } from 'zod'
@@ -30,6 +31,14 @@ try {
   for (const worker of workers) await worker.close()
   throw new Error('Cannot initialize maintenance worker; check organization registry and database access')
 }
+const healthPort = z.coerce.number().int().min(1024).max(65535).parse(process.env.CRYOL_WORKER_HEALTH_PORT ?? 9090)
+const health = createServer((request, response) => {
+  if (request.method !== 'GET' || request.url !== '/health') { response.writeHead(404); response.end(); return }
+  const ready = workers.every(worker => worker.isReady())
+  response.writeHead(ready ? 200 : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
+  response.end(JSON.stringify({ status: ready ? 'ready' : 'not_ready' }))
+})
+health.listen(healthPort, '127.0.0.1')
 console.info(JSON.stringify({ status: 'running', organizations: workers.length }))
 let closing = false
 async function close() {
@@ -37,6 +46,7 @@ async function close() {
   closing = true
   const deadline = setTimeout(() => process.exit(1), 15000)
   deadline.unref()
+  await new Promise(resolve => health.close(resolve))
   await Promise.allSettled(workers.map(worker => worker.close()))
   clearTimeout(deadline)
 }

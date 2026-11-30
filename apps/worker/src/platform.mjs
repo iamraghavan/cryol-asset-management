@@ -51,11 +51,13 @@ export async function createTenantWorker({ databaseURL, redisURL, instanceID, or
     void pool.query("UPDATE domain_outbox SET attempts=attempts+1,state=$2,last_error='JOB_FAILED' WHERE id=$1 AND state<>'completed'", [parsed.data.outboxID, state]).catch(() => reportError('DATABASE_UNAVAILABLE'))
   })
   let polling = false
+  let lastSuccess = 0
   async function tick() {
     if (polling) return
     polling = true
     try {
       await pool.query('SELECT cryol_schedule_maintenance()')
+      await producerConnection.ping()
       const events = await pool.query("SELECT id FROM domain_outbox WHERE state='pending' OR (state='queued' AND dispatched_at<now()-interval '60 seconds') ORDER BY created_at,id LIMIT 100")
       for (const event of events.rows) {
         const existing = await queue.getJob(event.id)
@@ -63,6 +65,7 @@ export async function createTenantWorker({ databaseURL, redisURL, instanceID, or
         else await queue.add('dispatch', { outboxID: event.id }, { jobId: event.id })
         await pool.query("UPDATE domain_outbox SET state='queued',dispatched_at=now() WHERE id=$1 AND state IN ('pending','queued')", [event.id])
       }
+      lastSuccess = Date.now()
     } catch {
       // Events remain durable in PostgreSQL while Redis or a worker is unavailable.
       reportError('DISPATCH_DEFERRED')
@@ -73,6 +76,7 @@ export async function createTenantWorker({ databaseURL, redisURL, instanceID, or
   void tick()
   return {
     pool, queue, worker, tick,
+    isReady: () => Date.now() - lastSuccess < 30000 && workerConnection.status === 'ready' && worker.isRunning(),
     async close() { clearInterval(timer); await worker.close(); await queue.close(); producerConnection.disconnect(); workerConnection.disconnect(); await pool.end() },
   }
 }

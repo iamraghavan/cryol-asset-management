@@ -64,3 +64,8 @@ Each reading body contains idempotencyKey (UUID), value (number, explicitly requ
 (RFC3339 timestamp). Sessions last eight hours; renew authentication through the login endpoint.
 Use HTTPS outside loopback and store integration credentials privately. Do not use an administrator
 account for a sensor connector. Disabling the integration account revokes access immediately.
+
+The worker exposes a loopback-only readiness endpoint at http://127.0.0.1:9090/health
+(configurable CRYOL_WORKER_HEALTH_PORT). Readiness requires recent successful dispatch polling,
+a ready Redis connection and a running consumer for every configured organization.
+Docker waits for this check; Go API readiness remains independent of optional Redis/worker availability.
