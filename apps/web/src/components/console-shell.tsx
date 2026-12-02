@@ -1,22 +1,24 @@
 import * as Dialog from '@radix-ui/react-dialog'
 import { useQuery } from '@tanstack/react-query'
-import { Activity, Boxes, Building2, ChevronDown, LayoutDashboard, LogOut, Monitor, PanelLeft, Plus, Search, X } from 'lucide-react'
+import { Activity, Boxes, Building2, ChevronDown, LayoutDashboard, LogOut, Monitor, PanelLeft, Plus, Search, X, Tags, UserCheck } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, useNavigate } from 'react-router'
 import { request } from '../lib/api'
 import { useDebounced } from '../lib/inventory'
 import type { AssetPage } from '../lib/inventory'
+import { DeviceNotifications } from './device-notifications'
 
 export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, children }: {
-  page: 'dashboard' | 'assets' | 'agents' | 'organization'; user: string; permissions: string[];
+  page: 'dashboard' | 'assets' | 'agents' | 'organization' | 'classifications' | 'assignments' | 'peripherals'; user: string; permissions: string[];
   signingOut: boolean; onSignOut: () => void; children: ReactNode
 }) {
-  const [compact, setCompact] = useState(() => window.localStorage.getItem('cryol.sidebar.compact') === 'true')
+  const [compact, setCompact] = useState(() => window.localStorage.getItem('cryol.sidebar.compact') === 'true' || (window.localStorage.getItem('cryol.sidebar.compact') === null && window.matchMedia?.('(max-width: 760px)').matches))
   const [searchOpen, setSearchOpen] = useState(false)
   const canRead = permissions.includes('assets.read')
   const canCreate = canRead && permissions.includes('assets.create')
   const canSettings = permissions.includes('settings.read')
+  const alerts = useQuery({ queryKey: ['peripherals', 'summary'], queryFn: () => request<{ unacknowledged: number }>('/peripherals/summary?view=user'), enabled: permissions.includes('peripherals.read'), refetchInterval: 5000, retry: false })
   useEffect(() => {
     if (!canRead) return
     function shortcut(event: KeyboardEvent) {
@@ -37,7 +39,9 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
         <nav aria-label="Main navigation">
           <NavLink to="/console/dashboard" title="Dashboard"><LayoutDashboard /><span className="nav-label">Dashboard</span></NavLink>
           {canRead && <NavLink to="/console/assets" title="Assets"><Boxes /><span className="nav-label">Assets</span></NavLink>}
-          {permissions.includes('agents.read') && <NavLink to="/console/agents" title="Endpoint agents"><Monitor /><span className="nav-label">Endpoint agents</span></NavLink>}
+          {permissions.some(permission => ['assets.read', 'agents.read', 'peripherals.read'].includes(permission)) && <NavLink to="/console/classifications" title="Classifications"><Tags /><span className="nav-label">Classifications</span></NavLink>}
+          {canRead && permissions.includes('assignments.read') && <NavLink to="/console/assignments" title="Assignments and returns"><UserCheck /><span className="nav-label">Assignments and returns</span></NavLink>}
+          {permissions.includes('agents.read') ? <NavLink to="/console/agents" title="Endpoint agents"><Monitor /><span className="nav-label">Endpoint agents{alerts.data?.unacknowledged ? <span className="alert-count" aria-label="Unacknowledged device alerts">{alerts.data.unacknowledged}</span> : null}</span></NavLink> : permissions.includes('peripherals.read') && <NavLink to="/console/peripherals" title="Device inventory"><Monitor /><span className="nav-label">Device inventory</span></NavLink>}
           <details open>
             <summary title="Administration"><Building2 /><span className="nav-label">Administration</span><ChevronDown className="group-chevron" /></summary>
             {canSettings && <NavLink to="/console/settings/organization" title="Organization settings"><Building2 /><span className="nav-label">Organization settings</span></NavLink>}
@@ -54,7 +58,7 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
           <nav className="top-crumb" aria-label="Breadcrumb">
             <Link to="/console/dashboard">Console</Link>
             <span aria-hidden="true">/</span>
-            <span aria-current="page">{{ dashboard: 'Dashboard', assets: 'Assets', agents: 'Endpoint agents', organization: 'Organization settings' }[page]}</span>
+            <span aria-current="page">{{ dashboard: 'Dashboard', assets: 'Assets', agents: 'Endpoint agents', organization: 'Organization settings', classifications: 'Classifications', assignments: 'Assignments and returns', peripherals: 'Connected devices' }[page]}</span>
           </nav>
           <div className="top-actions">
             {canRead && <SearchPalette open={searchOpen} onOpenChange={setSearchOpen} />}
@@ -69,6 +73,7 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
           </div>
         </header>
         <main className="shell-content">{children}</main>
+        {permissions.includes('peripherals.read') && <DeviceNotifications />}
       </div>
     </div>
   )

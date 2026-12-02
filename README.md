@@ -1,6 +1,10 @@
 # Cryol Asset Management
 
-Cryol is a single-organization, self-hosted asset management application in development. The current build includes local sign-in, organization profile management and a PostgreSQL system-status screen.
+Cryol is a single-organization, self-hosted asset management application in development. It includes Keycloak SSO, organization settings, asset classification, checkout/return, endpoint inventory, peripheral connection history and alerts, and PostgreSQL system status.
+
+Optional [Keycloak SSO](docs/operations/keycloak-sso.md) supports OpenID Connect sign-in and includes instructions for the provisioned local Windows setup.
+
+[Asset operations](docs/operations/asset-operations.md) covers classification tags, bulk updates, checkout/return, and cross-platform peripheral inventory with connection history and alerts.
 
 ## Set up on another computer
 

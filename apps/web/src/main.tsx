@@ -38,6 +38,9 @@ const router = createBrowserRouter([{
         { path: 'dashboard', element: <Workspace page="dashboard" /> },
         { path: 'assets', element: <Workspace page="assets" /> },
         { path: 'agents', element: <Workspace page="agents" /> },
+        { path: 'classifications', element: <Workspace page="classifications" /> },
+        { path: 'assignments', element: <Workspace page="assignments" /> },
+        { path: 'peripherals', element: <Workspace page="peripherals" /> },
         { path: 'settings', children: [
           { index: true, element: <Navigate to="organization" replace /> },
           { path: 'organization', element: <Workspace /> },

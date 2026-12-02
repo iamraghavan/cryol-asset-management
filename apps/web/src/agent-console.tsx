@@ -1,15 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Download, Eye, Monitor, Package, Plus, RefreshCw } from 'lucide-react'
+import { Download, Plus, Usb } from 'lucide-react'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import { RecordDrawer } from './components/record-drawer'
 import { useDebounced } from './lib/inventory'
 import type { AssetPage } from './lib/inventory'
 import { request, RequestError } from './lib/api'
+import { EndpointRegistry } from './endpoint-registry'
+import type { EndpointRecord } from './endpoint-registry'
+import { PeripheralInventory } from './peripherals'
+import { ClassificationEditor, TagChips } from './components/classification-tags'
 
-type Agent = {
-  id: string; deviceId: string; hostname: string; osFamily: string; osName?: string; serial?: string; architecture: string
-  version: string; lastSeen: string; lastInventoryAt: string | null; status: string; assetId: string; assetNumber: string
-}
+type Agent = EndpointRecord
 type Enrollment = { id: string; token: string; expiresAt: string }
 type Hardware = {
   osName: string; logicalCpus: number; cpuModel?: string; memoryBytes?: number; manufacturer?: string; model?: string
@@ -22,61 +24,14 @@ type InventoryRun = { runId: string; scannedAt: string; receivedAt: string; agen
 type Software = { id: string; source: string; name: string; version: string; publisher?: string }
 
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : '—'
-const osLabels: Record<string, string> = { windows: 'Windows', linux: 'Linux', darwin: 'macOS' }
 
 function AgentTimestamp({ value }: { value: string | null }) {
   return value ? <time dateTime={value} title={value}>{date(value)}</time> : '—'
 }
 
 export function Agents({ permissions }: { permissions: string[] }) {
-  const [selected, setSelected] = useState<{ id: string; software?: boolean } | null>(null)
-  const [page, setPage] = useState(1)
-  const [downloadsOpen, setDownloadsOpen] = useState(false)
-  const canEnroll = permissions.includes('agents.enroll')
-  const list = useQuery({
-    queryKey: ['agents', 'list', page],
-    queryFn: ({ signal }) => request<{ items: Agent[]; hasNext: boolean }>('/agents?page=' + page, 'GET', undefined, signal),
-    refetchInterval: 60_000, retry: false,
-  })
-  const agent = list.data?.items.find((item) => item.id === selected?.id)
-  return <>
-    <header className="page-heading">
-      <div><h1>Endpoint agents</h1><p>Review enrolled devices and their latest reported inventory.</p></div>
-      {canEnroll && <button className="button-primary" onClick={() => setDownloadsOpen(true)}><Download size={16} /> Agent downloads</button>}
-    </header>
-    {canEnroll && <AgentDownloads open={downloadsOpen} close={() => setDownloadsOpen(false)} />}
-    <section className="table-panel" aria-label="Registered agents">
-      <div className="table-toolbar"><button onClick={() => void list.refetch()} disabled={list.isFetching}><RefreshCw size={15} /> Refresh</button></div>
-      {list.isPending && <p className="table-state" role="status">Loading agents…</p>}
-      {list.isError && <p className="table-state" role="alert">{list.error.message}</p>}
-      {list.data?.items.length === 0 && <div className="table-state"><Monitor size={24} /><h2>No agents enrolled</h2></div>}
-      {!!list.data?.items.length && <div className="asset-table-wrap"><table className="asset-table">
-        <thead><tr><th scope="col">Hostname</th><th scope="col">Device ID</th><th scope="col">Agent ID</th><th scope="col">Serial number</th><th scope="col">Operating system</th><th scope="col">Last seen</th><th scope="col">Device status</th><th scope="col">Last scan</th><th scope="col">Agent version</th><th scope="col">Actions</th></tr></thead>
-        <tbody>{list.data.items.map((item) => <tr key={item.id}>
-          <td><button className="text-button" onClick={() => setSelected({ id: item.id })}>{item.hostname || 'Awaiting first inventory'}</button></td>
-          <td><code className="agent-table-id" title={item.deviceId}>{item.deviceId}</code></td>
-          <td><code className="agent-table-id" title={item.id}>{item.id}</code></td>
-          <td>{item.serial || '—'}</td>
-          <td>{item.osName || osLabels[item.osFamily] || item.osFamily || '—'} {item.architecture}</td>
-          <td><AgentTimestamp value={item.lastSeen} /></td>
-          <td><span className={item.status === 'online' ? 'badge' : 'badge badge-muted'}>{item.status}</span></td>
-          <td><AgentTimestamp value={item.lastInventoryAt} /></td><td>{item.version || '—'}</td>
-          <td><div className="row-actions">
-            <button onClick={() => setSelected({ id: item.id })}><Eye size={15} aria-hidden="true" /> View</button>
-            {permissions.includes('software.read') && <button onClick={() => setSelected({ id: item.id, software: true })}><Package size={15} aria-hidden="true" /> Software</button>}
-          </div></td>
-        </tr>)}</tbody>
-      </table></div>}
-      {(page > 1 || list.data?.hasNext) && <div className="table-pagination">
-        <button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</button>
-        <span>Page {page}</span>
-        <button disabled={!list.data?.hasNext} onClick={() => setPage(page + 1)}>Next</button>
-      </div>}
-    </section>
-    {agent && <Details item={agent} permissions={permissions} showSoftware={selected?.software} close={() => setSelected(null)} />}
-  </>
+  return <EndpointRegistry permissions={permissions} renderDownloads={(open, close) => <AgentDownloads open={open} close={close} />} renderDetails={(item, tab, section, close) => <Details key={item.id + ':' + tab + ':' + section} item={item} permissions={permissions} initialTab={tab} initialDeviceSection={section} close={close} />} />
 }
-
 function AgentDownloads({ open, close }: { open: boolean; close: () => void }) {
   const [credential, setCredential] = useState<Enrollment>()
   const [copied, setCopied] = useState(false)
@@ -169,10 +124,10 @@ function UnixSetup({ platform, available }: { platform: 'linux' | 'macos'; avail
   </section>
 }
 
-function Details({ item, permissions, showSoftware, close }: { item: Agent; permissions: string[]; showSoftware?: boolean; close: () => void }) {
+function Details({ item, permissions, initialTab, initialDeviceSection, close }: { item: Agent; permissions: string[]; initialTab?: string; initialDeviceSection?: string; close: () => void }) {
   const [confirm, setConfirm] = useState(false)
   const canReadHistory = permissions.includes('hardware.read') || permissions.includes('software.read')
-  const [section, setSection] = useState<'hardware' | 'software' | 'history'>(showSoftware || !permissions.includes('hardware.read') ? 'software' : 'hardware')
+  const [section, setSection] = useState<'hardware' | 'software' | 'history' | 'devices'>(() => initialTab === 'software' && permissions.includes('software.read') ? 'software' : initialTab === 'hardware' && permissions.includes('hardware.read') ? 'hardware' : initialTab === 'history' && canReadHistory ? 'history' : permissions.includes('peripherals.read') ? 'devices' : permissions.includes('hardware.read') ? 'hardware' : 'software')
   const hardwareTab = section === 'hardware'
   const softwareTab = section === 'software'
   const [historyPage, setHistoryPage] = useState(1)
@@ -198,22 +153,26 @@ function Details({ item, permissions, showSoftware, close }: { item: Agent; perm
   })
   const revoke = useMutation({
     mutationFn: () => request(base + '/revoke', 'POST'),
-    onSuccess: async () => { setConfirm(false); await client.invalidateQueries({ queryKey: ['agents', 'list'] }) },
+    onSuccess: async () => { setConfirm(false); await client.invalidateQueries({ queryKey: ['agents'] }) },
   })
   const info = hardware.data
   const products = software.data?.software
   const error = hardwareTab ? hardware.error : softwareTab ? software.error : null
-  return <RecordDrawer title={item.hostname || 'Endpoint agent'} description={item.id} onClose={close} wide>
+  return <RecordDrawer title={item.hostname || 'Endpoint agent'} description={[item.osName || item.osFamily, item.assetNumber].filter(Boolean).join(' · ') || 'Enrolled endpoint'} onClose={close} wide>
     <div className="drawer-body">
-      <p><strong>Status</strong> {item.status} · <strong>Last seen</strong> <AgentTimestamp value={item.lastSeen} /></p>
-      <p><strong>Device ID</strong> <code>{item.deviceId}</code></p>
-      {permissions.includes('assets.read') && <p><strong>Linked asset</strong> {item.assetNumber || 'None'}</p>}
-      {permissions.includes('assets.read') && permissions.includes('devices.manage') && <AssetLink item={item} />}
+      <div className="endpoint-status-summary"><span className={item.status === 'online' ? 'badge' : 'badge badge-muted'}>{item.status}</span><small>Last seen <AgentTimestamp value={item.lastSeen} /></small>{permissions.includes('assets.read') && item.assetNumber && <Link to={'/console/assets?asset=' + item.assetId}>{item.assetNumber}</Link>}</div>
+      <details className="endpoint-configuration"><summary><span>Classification and asset link</span><TagChips tags={item.effectiveTags} limit={2} /></summary>
+        <ClassificationEditor tags={item.tags} inheritedTags={item.inheritedTags} revision={item.revision} canEdit={permissions.includes('devices.manage') && item.status !== 'revoked'} endpoint={'/agents/' + item.id + '/tags'} inheritedLabel="Inherited from linked asset" />
+        {permissions.includes('assets.read') && permissions.includes('devices.manage') && <AssetLink item={item} />}
+        <details className="technical-details"><summary>Endpoint identifiers and administration</summary><p><strong>Device ID</strong> <code>{item.deviceId}</code></p><p><strong>Agent ID</strong> <code>{item.id}</code></p><p>Agent version: {item.version || 'Not reported'}</p>{permissions.includes('agents.revoke') && item.status !== 'revoked' && <button onClick={() => setConfirm(true)}>Revoke agent</button>}</details>
+      </details>
       <div className="row-actions" aria-label="Inventory sections">
+        {permissions.includes('peripherals.read') && <button aria-pressed={section === 'devices'} onClick={() => setSection('devices')}><Usb size={15} />Connected devices{item.alertCount > 0 && <span className="alert-count">{item.alertCount}</span>}</button>}
         {permissions.includes('hardware.read') && <button aria-pressed={hardwareTab} onClick={() => setSection('hardware')}>Hardware and network</button>}
         {permissions.includes('software.read') && <button aria-pressed={softwareTab} onClick={() => setSection('software')}>Installed software</button>}
         {canReadHistory && <button aria-pressed={section === 'history'} onClick={() => setSection('history')}>Scan history</button>}
       </div>
+      {section === 'devices' && permissions.includes('peripherals.read') && <PeripheralInventory key={item.id + ':' + initialDeviceSection} permissions={permissions} agentId={item.id} embedded initialSection={initialDeviceSection === 'alerts' || initialDeviceSection === 'history' ? initialDeviceSection : 'devices'} />}
       {error && <p role="status">{error instanceof RequestError && error.status === 404 ? 'No scan is available for this section.' : error.message}</p>}
       {hardwareTab && hardware.isFetching && <p role="status">Loading hardware…</p>}
       {hardwareTab && info && <>
@@ -277,8 +236,7 @@ function Details({ item, permissions, showSoftware, close }: { item: Agent; perm
         {revoke.isError && <p role="alert">{revoke.error.message}</p>}
       </div>}
     </div>
-    <footer className="drawer-footer">{permissions.includes('agents.revoke') && item.status !== 'revoked' && !confirm &&
-      <button onClick={() => setConfirm(true)}>Revoke</button>}</footer>
+    {section !== 'devices' && permissions.includes('agents.revoke') && item.status !== 'revoked' && !confirm && <footer className="drawer-footer"><button onClick={() => setConfirm(true)}>Revoke</button></footer>}
   </RecordDrawer>
 }
 
@@ -295,7 +253,7 @@ function AssetLink({ item }: { item: Agent }) {
   })
   const save = useMutation({
     mutationFn: (id: string) => request('/agents/' + item.id + '/asset', 'PUT', { assetId: id || null }),
-    onSuccess: async () => { setOpen(false); await client.invalidateQueries({ queryKey: ['agents', 'list'] }) },
+    onSuccess: async () => { setOpen(false); await client.invalidateQueries({ queryKey: ['agents'] }); await client.invalidateQueries({ queryKey: ['peripherals'] }); await client.invalidateQueries({ queryKey: ['classifications'] }) },
   })
   return <div className="confirmation">
     {!open ? <button onClick={() => { setOpen(true); save.reset() }}>{item.assetId ? 'Change linked asset' : 'Link an existing asset'}</button> :

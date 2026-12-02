@@ -31,8 +31,8 @@ func run(ctx context.Context, args []string) error {
 	if len(args) > 0 && args[0] == "setup" {
 		return runSetup(ctx, args[1:])
 	}
-	if !(len(args) == 1 && (args[0] == "migrate" || args[0] == "schema-check")) && !(len(args) == 2 && (args[0] == "bootstrap-admin" || args[0] == "recover-admin")) {
-		return errors.New("usage: cryol-cli setup [--write-env PATH] [--restore BACKUP] | migrate | schema-check | bootstrap-admin USERNAME | recover-admin USERNAME")
+	if !(len(args) == 4 && args[0] == "link-oidc") && !(len(args) == 1 && (args[0] == "migrate" || args[0] == "schema-check")) && !(len(args) == 2 && (args[0] == "bootstrap-admin" || args[0] == "recover-admin")) {
+		return errors.New("usage: cryol-cli setup [--write-env PATH] [--restore BACKUP] | migrate | schema-check | bootstrap-admin USERNAME | recover-admin USERNAME | link-oidc USERNAME ISSUER SUBJECT")
 	}
 	cfg, err := config.Load()
 	if err != nil {
@@ -50,6 +50,9 @@ func run(ctx context.Context, args []string) error {
 	}
 	if err := database.Check(ctx, pool); err != nil {
 		return err
+	}
+	if args[0] == "link-oidc" {
+		return auth.LinkOIDC(ctx, pool, args[1], args[2], args[3])
 	}
 	if args[0] != "bootstrap-admin" && args[0] != "recover-admin" {
 		return nil

@@ -1,5 +1,9 @@
 # Cryol Windows server setup
 
+For GitHub updates to an existing installation, use the separate single-file
+**CryolUpdate.exe**. See [Windows updater instructions](UPDATER.md) for backups,
+forward migrations, dependency updates, failure recovery, and build commands.
+
 This launcher installs and runs the Cryol server on a Windows 10/11 x64 laptop.
 The endpoint agent installer is separate.
 

@@ -35,27 +35,29 @@ type Volume struct {
 }
 
 type Snapshot struct {
-	FirmwareVendor  string     `json:"firmwareVendor,omitempty"`
-	FirmwareVersion string     `json:"firmwareVersion,omitempty"`
-	Volumes         []Volume   `json:"volumes,omitempty"`
-	Version         int        `json:"version"`
-	RunID           string     `json:"runId"`
-	ScannedAt       time.Time  `json:"scannedAt"`
-	AgentVersion    string     `json:"agentVersion"`
-	Hostname        string     `json:"hostname"`
-	OSFamily        string     `json:"osFamily"`
-	OSName          string     `json:"osName"`
-	Architecture    string     `json:"architecture"`
-	LogicalCPUs     int        `json:"logicalCpus"`
-	CPUModel        string     `json:"cpuModel,omitempty"`
-	MemoryBytes     uint64     `json:"memoryBytes,omitempty"`
-	Manufacturer    string     `json:"manufacturer,omitempty"`
-	Model           string     `json:"model,omitempty"`
-	Serial          string     `json:"serial,omitempty"`
-	SystemUUID      string     `json:"systemUuid,omitempty"`
-	Network         []Adapter  `json:"network,omitempty"`
-	Software        []Software `json:"software,omitempty"`
-	SoftwareStatus  string     `json:"softwareStatus"`
+	Peripherals      []Peripheral `json:"peripherals,omitempty"`
+	PeripheralStatus string       `json:"peripheralStatus,omitempty"`
+	FirmwareVendor   string       `json:"firmwareVendor,omitempty"`
+	FirmwareVersion  string       `json:"firmwareVersion,omitempty"`
+	Volumes          []Volume     `json:"volumes,omitempty"`
+	Version          int          `json:"version"`
+	RunID            string       `json:"runId"`
+	ScannedAt        time.Time    `json:"scannedAt"`
+	AgentVersion     string       `json:"agentVersion"`
+	Hostname         string       `json:"hostname"`
+	OSFamily         string       `json:"osFamily"`
+	OSName           string       `json:"osName"`
+	Architecture     string       `json:"architecture"`
+	LogicalCPUs      int          `json:"logicalCpus"`
+	CPUModel         string       `json:"cpuModel,omitempty"`
+	MemoryBytes      uint64       `json:"memoryBytes,omitempty"`
+	Manufacturer     string       `json:"manufacturer,omitempty"`
+	Model            string       `json:"model,omitempty"`
+	Serial           string       `json:"serial,omitempty"`
+	SystemUUID       string       `json:"systemUuid,omitempty"`
+	Network          []Adapter    `json:"network,omitempty"`
+	Software         []Software   `json:"software,omitempty"`
+	SoftwareStatus   string       `json:"softwareStatus"`
 }
 
 func NewID() string {
@@ -71,6 +73,13 @@ func textOK(s string, max int) bool {
 }
 
 func (s Snapshot) Validate(now time.Time) error {
+	if s.PeripheralStatus != "" {
+		if err := (PeripheralReport{ScannedAt: s.ScannedAt, Status: s.PeripheralStatus, Devices: s.Peripherals}).Validate(now); err != nil {
+			return err
+		}
+	} else if len(s.Peripherals) > 0 {
+		return errors.New("peripheral status is required")
+	}
 	if s.Version != 1 || s.ScannedAt.IsZero() || s.ScannedAt.After(now.Add(10*time.Minute)) || s.ScannedAt.Before(now.Add(-30*24*time.Hour)) ||
 		(s.OSFamily != "windows" && s.OSFamily != "linux" && s.OSFamily != "darwin") || s.Hostname == "" || s.AgentVersion == "" ||
 		s.LogicalCPUs < 1 || s.LogicalCPUs > 65536 ||

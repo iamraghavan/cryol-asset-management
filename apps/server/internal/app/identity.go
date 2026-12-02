@@ -41,11 +41,16 @@ func (b *loginBudget) allow() bool {
 	return true
 }
 
-func MountIdentity(r chi.Router, pool *pgxpool.Pool) {
+func MountIdentity(r chi.Router, pool *pgxpool.Pool, sso ...*SSO) {
+	ssoOnly := len(sso) > 0 && sso[0] != nil
 	limit := loginBudget{slots: make(chan struct{}, 4)}
 	r.Group(func(r chi.Router) {
 		r.Use(http.NewCrossOriginProtection().Handler)
 		r.Post("/api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
+			if ssoOnly {
+				fail(w, r, http.StatusForbidden, "LOCAL_LOGIN_DISABLED", "Sign in with Keycloak.")
+				return
+			}
 			var input struct{ Username, Password string }
 			if !decode(w, r, &input) {
 				return

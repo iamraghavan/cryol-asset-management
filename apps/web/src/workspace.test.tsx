@@ -9,10 +9,25 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('offers Keycloak SSO when configured', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/api/v1/auth/me') return new Response(null, { status: 401 })
+    if (path === '/api/v1/auth/config') return Response.json({ ssoEnabled: true })
+    throw new Error('Unexpected request')
+  }))
+  render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><Workspace /></MemoryRouter></QueryClientProvider>)
+  expect((await screen.findByRole('link', { name: 'Sign in with Keycloak' })).getAttribute('href')).toBe('/api/v1/auth/sso/login')
+  expect(screen.queryByLabelText('Username')).toBeNull()
+  expect(screen.queryByLabelText('Password')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+})
+
 it('signs in, loads the authorized profile, and signs out', async () => {
   let authenticated = false
   const fetch = vi.fn(async (path: string, init?: RequestInit) => {
     switch (path) {
+      case '/api/v1/auth/config':
+        return Response.json({ ssoEnabled: false })
       case '/api/v1/auth/me':
         return authenticated
           ? Response.json({ username: 'operator', permissions: ['settings.read'] })

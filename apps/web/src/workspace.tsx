@@ -8,6 +8,8 @@ import { ConsoleShell } from './components/console-shell'
 import { dashboardKey } from './lib/inventory'
 import { Assets } from './asset-registry'
 import { Agents } from './agent-console'
+import { Assignments, Classifications } from './asset-operations'
+import { Peripherals } from './peripherals'
 
 type User = { username: string; permissions: string[] }
 type Profile = {
@@ -18,7 +20,7 @@ type Profile = {
 const accountKey = ['account']
 const profileKey = ['organization-profile']
 
-export function Workspace({ page = "organization" }: { page?: "dashboard" | "assets" | "agents" | "organization" }) {
+export function Workspace({ page = "organization" }: { page?: "dashboard" | "assets" | "agents" | "organization" | "classifications" | "assignments" | "peripherals" }) {
   const client = useQueryClient()
   const account = useQuery({
     queryKey: accountKey,
@@ -39,6 +41,8 @@ export function Workspace({ page = "organization" }: { page?: "dashboard" | "ass
       client.removeQueries({ queryKey: ['assets'] })
       client.removeQueries({ queryKey: dashboardKey })
       client.removeQueries({ queryKey: ['agents'] })
+      client.removeQueries({ queryKey: ['assignments'] })
+      client.removeQueries({ queryKey: ['peripherals'] })
     },
   })
   if (account.data) {
@@ -54,6 +58,9 @@ export function Workspace({ page = "organization" }: { page?: "dashboard" | "ass
         {page === 'agents' && (permissions.includes('agents.read')
           ? <Agents permissions={permissions} />
           : <p>You do not have permission to view agents.</p>)}
+        {page === 'classifications' && (permissions.some(permission => ['assets.read', 'agents.read', 'peripherals.read'].includes(permission)) ? <Classifications permissions={permissions} /> : <p>You do not have permission to view classifications.</p>)}
+        {page === 'assignments' && (permissions.includes('assignments.read') && permissions.includes('assets.read') ? <Assignments permissions={permissions} /> : <p>You do not have permission to view assignments.</p>)}
+        {page === 'peripherals' && (permissions.includes('peripherals.read') ? <Peripherals permissions={permissions} /> : <p>You do not have permission to view connected devices.</p>)}
         {page === 'organization' && (permissions.includes('settings.read')
           ? <Organization canEdit={permissions.includes('settings.manage')} />
           : <p>You do not have permission to view organization settings.</p>)}
@@ -77,6 +84,7 @@ export function Workspace({ page = "organization" }: { page?: "dashboard" | "ass
 
 function Login() {
   const client = useQueryClient()
+  const config = useQuery({ queryKey: ['auth-config'], queryFn: () => request<{ ssoEnabled: boolean }>('/auth/config'), retry: false })
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -99,6 +107,14 @@ function Login() {
       setPending(false)
     }
   }
+  if (config.isPending) return <p role="status">Loading sign-in options…</p>
+  if (config.isError) return <><p className="auth-error" role="alert">{config.error.message}</p><button onClick={() => void config.refetch()}>Retry</button></>
+  if (config.data.ssoEnabled) return (
+    <>
+      <h1 className="auth-title">Sign in</h1>
+      <p><a className="button-primary auth-submit" href="/api/v1/auth/sso/login">Sign in with Keycloak</a></p>
+    </>
+  )
   return (
     <>
       <h1 className="auth-title">Sign in</h1>

@@ -97,10 +97,14 @@ func Login(ctx context.Context, pool *pgxpool.Pool, username, password, previous
 	if subtle.ConstantTimeCompare(derive([]byte(password), salt), digest) != 1 || id == "" {
 		return "", ErrCredentials
 	}
+	return startSession(ctx, pool, id, previousToken)
+}
+
+func startSession(ctx context.Context, pool *pgxpool.Pool, id, previousToken string) (string, error) {
 	raw := make([]byte, 32)
 	rand.Read(raw)
 	hash := sha256.Sum256(raw)
-	err = pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+	err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		if old, err := sessionDigest(previousToken); err == nil {
 			if _, err := tx.Exec(ctx, "DELETE FROM user_session WHERE token_digest=$1", old[:]); err != nil {
 				return err

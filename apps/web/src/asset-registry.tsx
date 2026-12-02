@@ -5,9 +5,12 @@ import { flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-tabl
 import type { ColumnDef, RowSelectionState, VisibilityState } from '@tanstack/react-table'
 import { Archive, Boxes, Columns3, Download, ChevronLeft, ChevronRight, Eye, ListFilter, Pencil, Plus, Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useForm } from 'react-hook-form'
+import { Controller, useForm } from 'react-hook-form'
 import { useBlocker, useSearchParams } from 'react-router'
 import { RecordDrawer } from './components/record-drawer'
+import { AssetAssignments, BulkTags } from './asset-operations'
+import { TagChips, TagInput } from './components/classification-tags'
+import { AssetEndpointContext } from './asset-endpoint-context'
 import { request } from './lib/api'
 import { dashboardKey, useDebounced } from './lib/inventory'
 import type { Asset, AssetDetails, AssetFields, AssetPage } from './lib/inventory'
@@ -19,9 +22,10 @@ const assetFields = z.object({
   model: z.string().trim().max(120),
   notes: z.string().trim().max(4000),
   purchaseDate: z.union([z.literal(''), z.iso.date()]),
+  tags: z.array(z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,47}$/, 'Use letters, digits, dots, underscores, colons, slashes or hyphens.')).max(32, 'Use at most 32 tags.'),
 })
 
-const defaults: AssetFields = { name: '', serial: '', manufacturer: '', model: '', purchaseDate: '', notes: '' }
+const defaults: AssetFields = { name: '', serial: '', manufacturer: '', model: '', purchaseDate: '', notes: '', tags: [] }
 const emptyAssets: Asset[] = []
 const assetDetailKey = (id: string) => ['assets', 'detail', id]
 
@@ -37,10 +41,11 @@ export function Assets({ permissions }: { permissions: string[] }) {
   const manufacturer = params.get('manufacturer') ?? ''
   const from = params.get('from') ?? ''
   const to = params.get('to') ?? ''
-  const hasFilters = Boolean(state || sort || manufacturer || from || to)
+  const tag = params.get('tag') ?? ''
+  const hasFilters = Boolean(state || sort || manufacturer || from || to || tag)
   const search = useDebounced(q.trim())
   const page = Math.max(1, Number(params.get('page')) || 1)
-  const selectionScope = JSON.stringify([search, state, sort, manufacturer, from, to, page])
+  const selectionScope = JSON.stringify([search, state, sort, manufacturer, from, to, tag, page])
   const rowSelection = selection.scope === selectionScope ? selection.rows : {}
   const detailID = params.get('asset') ?? ''
   const mode = params.get('mode')
@@ -50,8 +55,8 @@ export function Assets({ permissions }: { permissions: string[] }) {
   const client = useQueryClient()
 
   const list = useQuery({
-    queryKey: ['assets', 'list', search, state, sort, manufacturer, from, to, page],
-    queryFn: ({ signal }) => request<AssetPage>('/assets?' + new URLSearchParams({ q: search, state, sort, manufacturer, from, to, page: String(page) }), 'GET', undefined, signal),
+    queryKey: ['assets', 'list', search, state, sort, manufacturer, from, to, tag, page],
+    queryFn: ({ signal }) => request<AssetPage>('/assets?' + new URLSearchParams({ q: search, state, sort, manufacturer, from, to, tag, page: String(page) }), 'GET', undefined, signal),
     retry: false,
   })
   const detail = useQuery({
@@ -75,6 +80,10 @@ export function Assets({ permissions }: { permissions: string[] }) {
     await Promise.all([
       client.invalidateQueries({ queryKey: ['assets'] }),
       client.invalidateQueries({ queryKey: dashboardKey }),
+      client.invalidateQueries({ queryKey: ['classifications'] }),
+      client.invalidateQueries({ queryKey: ['classification-options'] }),
+      client.invalidateQueries({ queryKey: ['agents'] }),
+      client.invalidateQueries({ queryKey: ['peripherals'] }),
     ])
   }
 
@@ -87,6 +96,7 @@ export function Assets({ permissions }: { permissions: string[] }) {
       }, { preventScrollReset: true })
     }}>{row.original.number}</button> },
     { accessorKey: 'name', header: 'Asset name' },
+    { accessorKey: 'tags', header: 'Classification tags', cell: ({ row }) => <TagChips tags={row.original.tags ?? []} limit={3} /> },
     { accessorKey: 'manufacturer', header: 'Manufacturer', cell: ({ getValue }) => getValue<string>() || '—' },
     { accessorKey: 'model', header: 'Model', cell: ({ getValue }) => getValue<string>() || '—' },
     { accessorKey: 'serial', header: 'Serial number', cell: ({ getValue }) => getValue<string>() || '—' },
@@ -127,10 +137,12 @@ export function Assets({ permissions }: { permissions: string[] }) {
           <button onClick={() => table.resetRowSelection(true)}>Clear selection</button>
         </div>}
         {message && <p className="success-message" role="status">{message}</p>}
+        {chosen.length > 0 && canEdit && <BulkTags assets={chosen} onSaved={() => { table.resetRowSelection(true); void client.invalidateQueries({ queryKey: ['assets'] }); setMessage('Classification tags updated.') }} />}
+        {tag && <p className="module-note">Classification: <strong>{tag}</strong> <button onClick={() => update({ tag: '', page: '' })}>Clear tag filter</button></p>}
         {list.isPending && <p className="table-state" role="status">Loading assets…</p>}
         {list.isError && <p className="table-state" role="alert">{list.error.message} <button onClick={() => void list.refetch()}>Retry</button></p>}
         {list.data?.items.length === 0 && <div className="table-state"><Boxes size={23} /><h2>{q || hasFilters ? 'No matching assets' : 'No assets registered'}</h2>
-          {q || hasFilters ? <button onClick={() => update({ q: '', state: '', sort: '', manufacturer: '', from: '', to: '', page: '' })}>Clear search and filters</button> : canCreate && <button onClick={() => update({ mode: 'create' })}>Register an asset</button>}
+          {q || hasFilters ? <button onClick={() => update({ q: '', state: '', sort: '', manufacturer: '', from: '', to: '', tag: '', page: '' })}>Clear search and filters</button> : canCreate && <button onClick={() => update({ mode: 'create' })}>Register an asset</button>}
         </div>}
         {table.getRowModel().rows.length > 0 && (
           <div className="asset-table-wrap">
@@ -153,7 +165,7 @@ export function Assets({ permissions }: { permissions: string[] }) {
           <button className="icon-button" aria-label="Next page" disabled={!list.data?.hasNext} onClick={() => update({ page: String(page + 1) })}><ChevronRight size={17} /></button>
         </div>}
       </section>
-      {filterOpen && <FilterDrawer filters={{ state, sort, manufacturer, from, to }} onClose={() => setFilterOpen(false)} onApply={(values) => {
+      {filterOpen && <FilterDrawer filters={{ state, sort, manufacturer, from, to, tag }} onClose={() => setFilterOpen(false)} onApply={(values) => {
         update({ ...values, page: '' })
         setFilterOpen(false)
       }} />}
@@ -164,14 +176,14 @@ export function Assets({ permissions }: { permissions: string[] }) {
       {detailID && !showEdit && <RecordDrawer title={record?.name ?? 'Asset details'} description={record?.number ?? 'Registry record'} onClose={closeDrawer}>
         {detail.isPending && <p className="drawer-body" role="status">Loading details…</p>}
         {detail.isError && <p className="drawer-body" role="alert">{detail.error.message} <button onClick={() => void detail.refetch()}>Retry</button></p>}
-        {record && <AssetView asset={record} canEdit={canEdit} canArchive={canArchive} onEdit={() => update({ mode: 'edit' }, true)}
+        {record && <AssetView asset={record} permissions={permissions} canEdit={canEdit} canArchive={canArchive} onEdit={() => update({ mode: 'edit' }, true)}
           onChanged={(result) => saved(result, result.archivedAt ? 'archived' : 'restored')} />}
       </RecordDrawer>}
     </>
   )
 }
 
-type AssetFilters = { state: string; sort: string; manufacturer: string; from: string; to: string }
+type AssetFilters = { state: string; sort: string; manufacturer: string; from: string; to: string; tag: string }
 
 function FilterDrawer({ filters, onClose, onApply }: {
   filters: AssetFilters; onClose: () => void; onApply: (values: AssetFilters) => void
@@ -184,6 +196,7 @@ function FilterDrawer({ filters, onClose, onApply }: {
       const values = {
         state: String(data.get('state')), sort: String(data.get('sort')),
         manufacturer: String(data.get('manufacturer')).trim(), from: String(data.get('from')), to: String(data.get('to')),
+        tag: String(data.get('tag')).trim().toLowerCase(),
       }
       if (values.from && values.to && values.from > values.to) {
         setError('The end date must be on or after the start date.')
@@ -195,11 +208,12 @@ function FilterDrawer({ filters, onClose, onApply }: {
         <label>Status<select name="state" defaultValue={filters.state}><option value="">All statuses</option><option value="active">Active</option><option value="archived">Archived</option></select></label>
         <label>Sort by<select name="sort" defaultValue={filters.sort}><option value="">Newest first</option><option value="oldest">Oldest first</option><option value="name">Asset name</option><option value="number">Asset ID</option></select></label>
         <label className="field-wide">Manufacturer<input name="manufacturer" maxLength={120} defaultValue={filters.manufacturer} /></label>
+        <label className="field-wide">Classification tag<input name="tag" maxLength={48} defaultValue={filters.tag} placeholder="department:finance" /></label>
         <label>Purchased from<input name="from" type="date" defaultValue={filters.from} /></label>
         <label>Purchased through<input name="to" type="date" defaultValue={filters.to} /></label>
         {error && <p className="field-error field-wide" role="alert">{error}</p>}
       </div>
-      <footer className="drawer-footer"><button type="button" onClick={() => onApply({ state: '', sort: '', manufacturer: '', from: '', to: '' })}>Reset filters</button><button className="button-primary">Apply filters</button></footer>
+      <footer className="drawer-footer"><button type="button" onClick={() => onApply({ state: '', sort: '', manufacturer: '', from: '', to: '', tag: '' })}>Reset filters</button><button className="button-primary">Apply filters</button></footer>
     </form>
   </RecordDrawer>
 }
@@ -208,7 +222,7 @@ function AssetEditor({ asset, onClose, onSaved }: { asset?: Asset; onClose: () =
   const [discard, setDiscard] = useState(false)
   const submitting = useRef(false)
   const allowNavigation = useRef(false)
-  const form = useForm<AssetFields>({ resolver: zodResolver(assetFields), defaultValues: asset ?? defaults })
+  const form = useForm<AssetFields>({ resolver: zodResolver(assetFields), defaultValues: asset ? { ...asset, tags: asset.tags ?? [] } : defaults })
   const { isDirty, errors } = form.formState
   const blocker = useBlocker(() => (isDirty || submitting.current) && !allowNavigation.current)
   const mustConfirm = discard || blocker.state === 'blocked'
@@ -252,6 +266,7 @@ function AssetEditor({ asset, onClose, onSaved }: { asset?: Asset; onClose: () =
             {errors.purchaseDate && <small className="field-error">Enter a valid purchase date.</small>}
           </label>
           <label className="field-wide">Notes<textarea {...form.register('notes')} maxLength={4000} rows={4} /></label>
+          <div className="field-wide"><Controller name="tags" control={form.control} render={({ field }) => <TagInput value={field.value} onChange={field.onChange} onBlur={field.onBlur} />} />{errors.tags && <small className="field-error">{errors.tags.message || 'Check the classification tags.'}</small>}</div>
         </fieldset>
         {save.isError && <p role="alert" className="field-error">{save.error.message}</p>}
         {mustConfirm && !save.isPending && <div role="alert" className="confirmation">
@@ -278,14 +293,15 @@ function AssetEditor({ asset, onClose, onSaved }: { asset?: Asset; onClose: () =
 const eventLabels: Record<string, string> = {
   'asset.created': 'Asset registered', 'asset.updated': 'Asset details updated',
   'asset.archived': 'Asset archived', 'asset.restored': 'Asset restored',
+  'asset.tags.updated': 'Classification tags updated', 'asset.checked-out': 'Asset checked out', 'asset.returned': 'Asset returned',
 }
 
 function AssetStatus({ asset }: { asset: Asset }) {
   return <span className={asset.archivedAt ? 'badge badge-muted' : 'badge'}>{asset.archivedAt ? 'Archived' : 'Active'}</span>
 }
 
-function AssetView({ asset, canEdit, canArchive, onEdit, onChanged }: {
-  asset: AssetDetails; canEdit: boolean; canArchive: boolean; onEdit: () => void; onChanged: (asset: Asset) => Promise<void>
+function AssetView({ asset, permissions, canEdit, canArchive, onEdit, onChanged }: {
+  asset: AssetDetails; permissions: string[]; canEdit: boolean; canArchive: boolean; onEdit: () => void; onChanged: (asset: Asset) => Promise<void>
 }) {
   const [confirm, setConfirm] = useState(false)
   const update = useMutation({
@@ -295,11 +311,14 @@ function AssetView({ asset, canEdit, canArchive, onEdit, onChanged }: {
   return <>
     <div className="drawer-body">
       <AssetStatus asset={asset} />
+      <h3>Classification tags</h3>{asset.tags?.length ? <TagChips tags={asset.tags} /> : <p>No classification tags.</p>}
       <h3>Overview</h3>
       <dl className="asset-details">
         {([['Manufacturer', asset.manufacturer], ['Model', asset.model], ['Serial number', asset.serial], ['Purchase date', asset.purchaseDate], ['Notes', asset.notes]]).map(([key, value]) =>
           <div key={key}><dt>{key}</dt><dd>{value || '—'}</dd></div>)}
       </dl>
+      {permissions.includes('agents.read') && <AssetEndpointContext assetId={asset.id} peripherals={permissions.includes('peripherals.read')} />}
+      {permissions.includes('assignments.read') && <AssetAssignments asset={asset} permissions={permissions} />}
       <h3>Activity history</h3>
       {asset.history?.length ? <ol className="activity-log">{asset.history.map((event, i) => <li key={`${event.at}-${i}`}>
         <span>{eventLabels[event.action] ?? event.action}</span><time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>
@@ -324,8 +343,8 @@ function exportSelected(assets: Asset[]) {
     const safe = /^[\t\r\n]/.test(value) || /^[=+@-]/.test(value.trimStart()) ? "'" + value : value
     return '"' + safe.replaceAll('"', '""') + '"'
   }
-  const rows = [['Asset ID', 'Asset name', 'Manufacturer', 'Model', 'Serial number', 'Purchase date', 'Status'],
-    ...assets.map((asset) => [asset.number, asset.name, asset.manufacturer, asset.model, asset.serial, asset.purchaseDate, asset.archivedAt ? 'Archived' : 'Active'])]
+  const rows = [['Asset ID', 'Asset name', 'Manufacturer', 'Model', 'Serial number', 'Purchase date', 'Status', 'Classification tags'],
+    ...assets.map((asset) => [asset.number, asset.name, asset.manufacturer, asset.model, asset.serial, asset.purchaseDate, asset.archivedAt ? 'Archived' : 'Active', (asset.tags ?? []).join(', ')])]
   const file = new Blob([rows.map((row) => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' })
   const url = URL.createObjectURL(file)
   const link = document.createElement('a')

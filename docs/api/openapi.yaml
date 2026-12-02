@@ -57,6 +57,56 @@ paths:
                 required: [version]
                 properties:
                   version: {type: string}
+  /api/v1/auth/config:
+    get:
+      operationId: getAuthenticationConfig
+      responses:
+        '200':
+          description: Public sign-in capabilities
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ssoEnabled]
+                properties:
+                  ssoEnabled: {type: boolean}
+  /api/v1/auth/sso/login:
+    get:
+      operationId: startSSO
+      responses:
+        '302':
+          description: Redirect to Keycloak with state, nonce and PKCE; correlation cookie issued
+        '404':
+          description: SSO is not configured
+        '429':
+          description: Sign-in capacity reached
+  /api/v1/auth/sso/callback:
+    get:
+      operationId: completeSSO
+      parameters:
+        - in: query
+          name: state
+          required: true
+          schema: {type: string}
+        - in: query
+          name: code
+          schema: {type: string}
+        - in: query
+          name: error
+          schema: {type: string}
+      responses:
+        '303':
+          description: Cryol session issued; redirect to dashboard
+        '400':
+          description: Missing, expired, mismatched or replayed sign-in state
+        '401':
+          description: Cancelled sign-in, failed exchange or invalid ID token
+        '403':
+          description: No active Cryol account linked to the verified issuer and subject
+        '404':
+          description: SSO is not configured
+        '503':
+          description: Session storage unavailable
   /api/v1/auth/login:
     post:
       operationId: login
@@ -75,6 +125,8 @@ paths:
           description: Signed in and session cookie issued
         '401':
           description: Invalid credentials
+        '403':
+          description: Local password login is disabled when Keycloak SSO is configured
         '429':
           description: Sign-in limit reached
   /api/v1/auth/logout:
@@ -152,6 +204,7 @@ paths:
         - {name: state, in: query, schema: {type: string, enum: [all, active, archived]}}
         - {name: sort, in: query, schema: {type: string, enum: [newest, oldest, name, number]}}
         - {name: manufacturer, in: query, schema: {type: string, maxLength: 120}}
+        - {name: tag, in: query, schema: {type: string, maxLength: 48}, description: Exact classification tag}
         - {name: from, in: query, schema: {type: string, format: date}}
         - {name: to, in: query, schema: {type: string, format: date}}
         - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 100000, default: 1}}
@@ -249,6 +302,326 @@ paths:
         '409':
           description: Record state or revision changed
 
+  /api/v1/asset-tags:
+    get:
+      operationId: listClassificationTags
+      security: [{sessionCookie: []}]
+      responses:
+        '200': {description: Classification labels and counts of active assets, up to 500 labels}
+        '403': {description: Asset read permission required}
+  /api/v1/assets/tags:
+    patch:
+      operationId: bulkUpdateAssetTags
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assets]
+              properties:
+                assets:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  items:
+                    type: object
+                    required: [id, revision]
+                    properties:
+                      id: {type: string, format: uuid}
+                      revision: {type: integer, minimum: 1}
+                add: {$ref: '#/components/schemas/ClassificationTags'}
+                remove: {$ref: '#/components/schemas/ClassificationTags'}
+      responses:
+        '200': {description: All selected assets updated atomically}
+        '403': {description: Asset update permission required}
+        '409': {description: Revision conflict, archived asset, or final tag limit exceeded; no changes committed}
+        '422': {description: Invalid assets, overlapping add/remove tags, or invalid classification labels}
+  /api/v1/assignments:
+    get:
+      operationId: listAssignments
+      security: [{sessionCookie: []}]
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 120}}
+        - {name: state, in: query, schema: {type: string, enum: [active, overdue, returned]}}
+        - {name: asset, in: query, schema: {type: string, format: uuid}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 100000, default: 1}}
+      responses:
+        '200': {description: Custody page with items and hasNext; up to 25 records}
+        '400': {description: Invalid filter or page}
+        '403': {description: Assignments read and asset read permissions required}
+  /api/v1/assets/{id}/assignments:
+    parameters:
+      - $ref: '#/components/parameters/AssetID'
+    post:
+      operationId: checkoutAsset
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignee, condition, revision]
+              properties:
+                assignee: {type: string, minLength: 1, maxLength: 200}
+                department: {type: string, maxLength: 200}
+                location: {type: string, maxLength: 200}
+                dueDate: {type: string, description: Empty or current/future YYYY-MM-DD in UTC}
+                condition: {$ref: '#/components/schemas/AssetCondition'}
+                notes: {type: string, maxLength: 2000, description: Required if damaged}
+                revision: {type: integer, minimum: 1}
+      responses:
+        '201': {description: Custody record created and asset revision incremented}
+        '403': {description: Assignment manage and asset read permissions required}
+        '404': {description: Asset missing}
+        '409': {description: Asset archived, revision changed, or already checked out}
+        '422': {description: Invalid checkout fields}
+  /api/v1/assets/{id}/assignments/{assignment}/return:
+    parameters:
+      - $ref: '#/components/parameters/AssetID'
+      - {name: assignment, in: path, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: returnAsset
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [condition]
+              properties:
+                condition: {$ref: '#/components/schemas/AssetCondition'}
+                notes: {type: string, maxLength: 2000, description: Required if damaged}
+      responses:
+        '200': {description: Return recorded and asset revision incremented}
+        '403': {description: Assignment manage and asset read permissions required}
+        '404': {description: Asset missing}
+        '409': {description: Assignment missing, belongs to another asset, or already returned}
+        '422': {description: Invalid return condition or notes}
+  /api/v1/peripherals:
+    get:
+      operationId: listPeripherals
+      security: [{sessionCookie: []}]
+      parameters:
+        - {name: view, in: query, schema: {type: string, enum: [user, system, all], default: all}, description: The UI defaults to user peripherals; system records remain available}
+        - {name: tag, in: query, schema: {type: string, maxLength: 48}}
+        - {name: class, in: query, schema: {type: string, maxLength: 64}}
+        - {name: device, in: query, schema: {type: string, maxLength: 128}}
+        - {name: q, in: query, schema: {type: string, maxLength: 120}}
+        - {name: state, in: query, schema: {type: string, enum: [connected, disconnected]}}
+        - {name: agent, in: query, schema: {type: string, format: uuid}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 100000, default: 1}}
+      responses:
+        '200': {description: Last-observed OS device nodes with endpoint and collector status; 50 records per page}
+        '400': {description: Invalid filter}
+        '403': {description: Peripheral read permission required}
+  /api/v1/peripherals/summary:
+    get:
+      operationId: getPeripheralSummary
+      security: [{sessionCookie: []}]
+      parameters:
+        - {name: agent, in: query, schema: {type: string, format: uuid}}
+        - {name: view, in: query, schema: {type: string, enum: [user, system, all], default: all}}
+      responses:
+        '200': {description: Connected/disconnected node counts, unacknowledged alerts, and reporting agent count}
+        '403': {description: Peripheral read permission required}
+  /api/v1/peripheral-events:
+    get:
+      operationId: listPeripheralEvents
+      security: [{sessionCookie: []}]
+      parameters:
+        - {name: view, in: query, schema: {type: string, enum: [user, system, all], default: all}}
+        - {name: tag, in: query, schema: {type: string, maxLength: 48}, description: Matches classifications captured at observation time}
+        - {name: class, in: query, schema: {type: string, maxLength: 64}}
+        - {name: device, in: query, schema: {type: string, maxLength: 128}}
+        - {name: q, in: query, schema: {type: string, maxLength: 120}}
+        - {name: state, in: query, schema: {type: string, enum: [connected, disconnected, unacknowledged]}}
+        - {name: agent, in: query, schema: {type: string, format: uuid}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 100000, default: 1}}
+      responses:
+        '200': {description: Discovery/connection/disconnection history with observation, receipt, and acknowledgement times}
+        '400': {description: Invalid filter}
+        '403': {description: Peripheral read permission required}
+  /api/v1/peripheral-events/{event}/acknowledge:
+    parameters:
+      - {name: event, in: path, required: true, schema: {type: integer, minimum: 1}}
+    post:
+      operationId: acknowledgePeripheralEvent
+      security: [{sessionCookie: []}]
+      responses:
+        '200': {description: Event acknowledged and audit event written}
+        '403': {description: Peripheral manage permission required}
+        '409': {description: Event missing or already acknowledged}
+  /api/agent/v1/peripherals:
+    post:
+      operationId: reportPeripherals
+      security: [{agentBearer: []}]
+      description: HTTPS required except explicitly configured loopback testing; request body limit 2 MiB
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PeripheralReport'
+      responses:
+        '200': {description: Report accepted; duplicate identical report is idempotent}
+        '401': {description: Invalid or revoked agent}
+        '403': {description: HTTPS required}
+        '409': {description: Report ID reused with different data}
+        '422': {description: Invalid or duplicate device fields, status, timestamp, or report ID}
+
+  /api/v1/classification-options:
+    get:
+      operationId: listClassificationOptions
+      security: [{sessionCookie: []}]
+      responses:
+        '200': {description: Shared categories and reusable tag choices, merged with permitted existing classifications}
+        '403': {description: Asset, endpoint, or peripheral read permission required}
+    post:
+      operationId: createClassificationOption
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [category, value, label]
+              properties:
+                category: {type: string, maxLength: 24, description: Empty for general labels}
+                value: {type: string, minLength: 1, maxLength: 48}
+                label: {type: string, minLength: 1, maxLength: 100}
+      responses:
+        '201': {description: Reusable tag created and audited; response includes tag, value, label}
+        '403': {description: Classification management permission required}
+        '409': {description: Category/value key already exists}
+        '422': {description: Invalid label or complete tag exceeds 48 characters}
+  /api/v1/classification-categories:
+    post:
+      operationId: createClassificationCategory
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, label]
+              properties:
+                code: {type: string, pattern: '^[a-z][a-z0-9._-]{0,23}$'}
+                label: {type: string, minLength: 1, maxLength: 64}
+      responses:
+        '201': {description: Category created and audited}
+        '403': {description: Classification management permission required}
+        '409': {description: Category key already exists}
+        '422': {description: Invalid category key or name}
+  /api/v1/classification-tags:
+    get:
+      operationId: listCrossModuleClassifications
+      security: [{sessionCookie: []}]
+      responses:
+        '200': {description: Up to 500 labels with permitted asset, endpoint, and user-peripheral counts including inheritance}
+        '403': {description: No module read permission}
+  /api/v1/agents:
+    get:
+      operationId: listEndpointOverviews
+      security: [{sessionCookie: []}]
+      parameters:
+        - {name: q, in: query, schema: {type: string, maxLength: 120}}
+        - {name: tag, in: query, schema: {type: string, maxLength: 48}}
+        - {name: state, in: query, schema: {type: string, enum: [online, offline, revoked, alerts]}}
+        - {name: page, in: query, schema: {type: integer, minimum: 1, maximum: 100000}}
+      responses:
+        '200': {description: Endpoint page with classifications, linked asset, status, and permitted user-peripheral/alert counts}
+        '403': {description: Agent read permission required}
+  /api/v1/agents/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getEndpointOverview
+      security: [{sessionCookie: []}]
+      responses:
+        '200': {description: Endpoint overview independently addressable from list pagination or filters}
+        '403': {description: Agent read permission required}
+        '404': {description: Endpoint not found}
+  /api/v1/agents/{id}/tags:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+    patch:
+      operationId: classifyEndpoint
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClassificationUpdate'}
+      responses:
+        '200': {description: Own tags saved and revision incremented; inherited tags remain separate}
+        '403': {description: Device manage and agent read permissions required}
+        '409': {description: Stale revision, missing endpoint, or revoked agent}
+  /api/v1/agents/{id}/peripherals/{key}/tags:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: key, in: path, required: true, schema: {type: string, maxLength: 128}, description: URL-encoded native device identity}
+    patch:
+      operationId: classifyPeripheral
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ClassificationUpdate'}
+      responses:
+        '200': {description: Own peripheral tags saved and audited}
+        '403': {description: Peripheral manage and read permissions required}
+        '409': {description: Stale revision, missing record, or revoked agent}
+  /api/v1/assets/{id}/endpoints:
+    parameters:
+      - $ref: '#/components/parameters/AssetID'
+    get:
+      operationId: listAssetEndpointContext
+      security: [{sessionCookie: []}]
+      responses:
+        '200': {description: Linked endpoints and permitted monitoring counts}
+        '403': {description: Asset and agent read permissions required}
+  /api/v1/peripheral-events/acknowledge:
+    post:
+      operationId: reviewSelectedDeviceAlerts
+      security: [{sessionCookie: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: {type: array, minItems: 1, maxItems: 100, items: {type: string}}
+                note: {type: string, maxLength: 1000}
+      responses:
+        '200': {description: Pending selected alerts reviewed and audited; already reviewed/resolved records are skipped}
+        '403': {description: Peripheral management permission required}
+        '422': {description: Invalid or duplicate IDs or invalid note}
+  /api/v1/peripheral-events/stream:
+    get:
+      operationId: streamPeripheralChanges
+      security: [{sessionCookie: []}]
+      parameters:
+        - {name: agent, in: query, schema: {type: string, format: uuid}}
+        - {name: view, in: query, schema: {type: string, enum: [user, system, all], default: all}}
+        - {name: Last-Event-ID, in: header, schema: {type: integer, minimum: 0}}
+      responses:
+        '200':
+          description: Authenticated SSE stream with ready message, latest committed change, cursor and keepalives; console subscribes to user peripherals
+          content:
+            text/event-stream:
+              schema: {type: string}
+        '401': {description: Authentication required}
+        '403': {description: Peripheral read permission required}
+
 components:
   parameters:
     AssetID:
@@ -264,11 +637,52 @@ components:
           schema:
             $ref: '#/components/schemas/AssetRevision'
   securitySchemes:
+    agentBearer:
+      type: http
+      scheme: bearer
+      description: Per-agent credential issued through enrollment
     sessionCookie:
       type: apiKey
       in: cookie
       name: cryol_session
   schemas:
+    ClassificationUpdate:
+      type: object
+      required: [tags, revision]
+      properties:
+        tags: {$ref: '#/components/schemas/ClassificationTags'}
+        revision: {type: integer, minimum: 1}
+    ClassificationTags:
+      type: array
+      maxItems: 32
+      items: {type: string, maxLength: 48, pattern: '^[a-z0-9][a-z0-9._:/-]{0,47}$'}
+    AssetCondition:
+      type: string
+      enum: [new, good, fair, damaged]
+    PeripheralReport:
+      type: object
+      additionalProperties: false
+      required: [runId, scannedAt, status, devices]
+      properties:
+        runId: {type: string, format: uuid}
+        scannedAt: {type: string, format: date-time}
+        status: {type: string, enum: [complete, unavailable]}
+        devices:
+          type: array
+          maxItems: 2048
+          description: Must be empty when collection is unavailable
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, class, transport, manufacturer, serial, health]
+            properties:
+              id: {type: string, minLength: 1, maxLength: 128}
+              name: {type: string, minLength: 1, maxLength: 512}
+              class: {type: string, maxLength: 64}
+              transport: {type: string, maxLength: 64}
+              manufacturer: {type: string, maxLength: 512}
+              serial: {type: string, maxLength: 512}
+              health: {type: string, enum: [ok, error, unknown]}
     OrganizationProfile:
       type: object
       additionalProperties: false
@@ -290,6 +704,7 @@ components:
         manufacturer: {type: string, maxLength: 120}
         model: {type: string, maxLength: 120}
         notes: {type: string, maxLength: 4000}
+        tags: {$ref: '#/components/schemas/ClassificationTags'}
         purchaseDate:
           oneOf:
             - {type: string, format: date}

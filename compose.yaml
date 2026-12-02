@@ -23,6 +23,10 @@ services:
       CRYOL_WEB_DIR: /opt/cryol/web
       CRYOL_TLS_CERT: /var/lib/cryol/tls/server.pem
       CRYOL_TLS_KEY: /var/lib/cryol/tls/server.key
+      CRYOL_OIDC_ISSUER: ${CRYOL_OIDC_ISSUER:-}
+      CRYOL_OIDC_CLIENT_ID: ${CRYOL_OIDC_CLIENT_ID:-}
+      CRYOL_OIDC_CLIENT_SECRET: ${CRYOL_OIDC_CLIENT_SECRET:-}
+      CRYOL_OIDC_REDIRECT_URL: ${CRYOL_OIDC_REDIRECT_URL:-}
     ports:
       - "127.0.0.1:${CRYOL_HTTPS_PORT:-8443}:8443"
     volumes:

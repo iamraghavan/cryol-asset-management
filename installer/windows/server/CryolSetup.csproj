@@ -7,5 +7,5 @@
     <AssemblyName>CryolSetup</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
-  <ItemGroup><EmbeddedResource Include="Setup-Cryol.ps1" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Setup-Cryol.ps1" /><Compile Remove="UpdateLauncher.cs" /></ItemGroup>
 </Project>

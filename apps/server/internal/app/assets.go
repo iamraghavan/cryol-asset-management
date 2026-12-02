@@ -15,12 +15,13 @@ import (
 )
 
 type assetFields struct {
-	Name         string `json:"name"`
-	Serial       string `json:"serial"`
-	Manufacturer string `json:"manufacturer"`
-	Model        string `json:"model"`
-	Notes        string `json:"notes"`
-	PurchaseDate string `json:"purchaseDate"`
+	Name         string   `json:"name"`
+	Serial       string   `json:"serial"`
+	Manufacturer string   `json:"manufacturer"`
+	Model        string   `json:"model"`
+	Notes        string   `json:"notes"`
+	PurchaseDate string   `json:"purchaseDate"`
+	Tags         []string `json:"tags"`
 }
 
 type assetRecord struct {
@@ -32,17 +33,18 @@ type assetRecord struct {
 	Revision   int        `json:"revision"`
 }
 
-const assetColumns = "id::text, asset_number, name, serial_number, manufacturer, model, notes, coalesce(to_char(purchase_date, 'YYYY-MM-DD'), ''), created_at, archived_at, revision"
-const assetListColumns = "id::text, asset_number, name, serial_number, manufacturer, model, ''::text, coalesce(to_char(purchase_date, 'YYYY-MM-DD'), ''), created_at, archived_at, revision"
+const assetColumns = "id::text, asset_number, name, serial_number, manufacturer, model, notes, coalesce(to_char(purchase_date, 'YYYY-MM-DD'), ''), created_at, archived_at, revision, tags"
+const assetListColumns = "id::text, asset_number, name, serial_number, manufacturer, model, ''::text, coalesce(to_char(purchase_date, 'YYYY-MM-DD'), ''), created_at, archived_at, revision, tags"
 
 func scanAsset(row pgx.Row) (assetRecord, error) {
 	var item assetRecord
 	err := row.Scan(&item.ID, &item.Number, &item.Name, &item.Serial, &item.Manufacturer, &item.Model,
-		&item.Notes, &item.PurchaseDate, &item.CreatedAt, &item.ArchivedAt, &item.Revision)
+		&item.Notes, &item.PurchaseDate, &item.CreatedAt, &item.ArchivedAt, &item.Revision, &item.Tags)
 	return item, err
 }
 
 func MountAssets(r chi.Router, pool *pgxpool.Pool) {
+	MountAssetOperations(r, pool)
 	r.Group(func(r chi.Router) {
 		r.Use(http.NewCrossOriginProtection().Handler)
 		r.Get("/api/v1/dashboard/summary", func(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +85,11 @@ func listAssets(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) {
 	state := params.Get("state")
 	sort := params.Get("sort")
 	manufacturer := strings.TrimSpace(params.Get("manufacturer"))
+	tag := strings.ToLower(strings.TrimSpace(params.Get("tag")))
+	if tag != "" && !tagFormat.MatchString(tag) {
+		fail(w, r, 400, "INVALID_TAG", "Enter a valid classification tag.")
+		return
+	}
 	from, fromOK := optionalAssetDate(params.Get("from"))
 	to, toOK := optionalAssetDate(params.Get("to"))
 	orders := map[string]string{"": "created_at DESC, id DESC", "newest": "created_at DESC, id DESC", "oldest": "created_at, id", "name": "lower(name), id", "number": "asset_number, id"}
@@ -94,12 +101,13 @@ func listAssets(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) {
 	}
 	const pageSize = 25
 	rows, err := pool.Query(r.Context(), "SELECT "+assetListColumns+` FROM asset
-WHERE ($1 = '' OR strpos(lower(asset_number), lower($1)) > 0 OR strpos(lower(name), lower($1)) > 0 OR strpos(lower(serial_number), lower($1)) > 0)
+WHERE ($1 = '' OR strpos(lower(asset_number), lower($1)) > 0 OR strpos(lower(name), lower($1)) > 0 OR strpos(lower(serial_number), lower($1)) > 0 OR strpos(array_to_string(tags,' '),lower($1))>0)
 AND ($2 IN ('','all') OR ($2='active' AND archived_at IS NULL) OR ($2='archived' AND archived_at IS NOT NULL))
 AND ($3 = '' OR strpos(lower(manufacturer), lower($3)) > 0)
 AND ($4::date IS NULL OR purchase_date >= $4)
 AND ($5::date IS NULL OR purchase_date <= $5)
-ORDER BY `+order+" LIMIT $6 OFFSET $7", q, state, manufacturer, from, to, pageSize+1, (page-1)*pageSize)
+AND ($8='' OR tags @> ARRAY[$8]::text[])
+ORDER BY `+order+" LIMIT $6 OFFSET $7", q, state, manufacturer, from, to, pageSize+1, (page-1)*pageSize, tag)
 	if err != nil {
 		fail(w, r, 503, "ASSETS_UNAVAILABLE", "Asset records are temporarily unavailable.")
 		return
@@ -146,7 +154,8 @@ func assetDetails(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) {
 		return
 	}
 	rows, err := pool.Query(r.Context(), `SELECT split_part(event, ':', 1), occurred_at FROM audit_log
-WHERE event IN ('asset.created:' || $1, 'asset.updated:' || $1, 'asset.archived:' || $1, 'asset.restored:' || $1)
+WHERE event IN ('asset.created:' || $1, 'asset.updated:' || $1, 'asset.archived:' || $1, 'asset.restored:' || $1,
+ 'asset.tags.updated:' || $1, 'asset.checked-out:' || $1, 'asset.returned:' || $1)
 ORDER BY id DESC LIMIT 25`, item.ID)
 	if err != nil {
 		fail(w, r, 503, "ASSETS_UNAVAILABLE", "Asset history is temporarily unavailable.")
@@ -192,6 +201,11 @@ func writeAsset(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, crea
 	input.Manufacturer = strings.TrimSpace(input.Manufacturer)
 	input.Model = strings.TrimSpace(input.Model)
 	input.Notes = strings.TrimSpace(input.Notes)
+	tags, err := normalizeTags(input.Tags)
+	if err != nil {
+		fail(w, r, 422, "INVALID_TAGS", err.Error())
+		return
+	}
 	fields := []string{input.Name, input.Serial, input.Manufacturer, input.Model, input.Notes}
 	limits := []int{200, 120, 120, 120, 4000}
 	for i, value := range fields {
@@ -210,13 +224,13 @@ func writeAsset(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, crea
 		return
 	}
 	ctx := r.Context()
-	args := []any{input.Name, input.Serial, input.Manufacturer, input.Model, input.Notes, purchase, user.ID}
+	args := []any{input.Name, input.Serial, input.Manufacturer, input.Model, input.Notes, purchase, user.ID, tags}
 	if create {
 		item, err := scanAsset(pool.QueryRow(ctx, `WITH number AS (
 SELECT nextval('asset_number_seq') AS value, asset_prefix FROM organization_profile WHERE singleton
 ), changed AS (
-INSERT INTO asset (asset_number,name,serial_number,manufacturer,model,notes,purchase_date)
-SELECT asset_prefix || '-' || lpad(value::text, greatest(6,length(value::text)), '0'),$1,$2,$3,$4,$5,$6 FROM number RETURNING *
+INSERT INTO asset (asset_number,name,serial_number,manufacturer,model,notes,purchase_date,tags)
+SELECT asset_prefix || '-' || lpad(value::text, greatest(6,length(value::text)), '0'),$1,$2,$3,$4,$5,$6,$8 FROM number RETURNING *
 ), audited AS (INSERT INTO audit_log (actor_id,event) SELECT $7,'asset.created:' || id::text FROM changed)
 SELECT `+assetColumns+" FROM changed", args...))
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -231,8 +245,8 @@ SELECT `+assetColumns+" FROM changed", args...))
 		return
 	}
 	item, err := scanAsset(pool.QueryRow(ctx, `WITH changed AS (
-UPDATE asset SET name=$1,serial_number=$2,manufacturer=$3,model=$4,notes=$5,purchase_date=$6,revision=revision+1
-WHERE id=$8 AND revision=$9 AND archived_at IS NULL RETURNING *
+UPDATE asset SET name=$1,serial_number=$2,manufacturer=$3,model=$4,notes=$5,purchase_date=$6,tags=$8,revision=revision+1
+WHERE id=$9 AND revision=$10 AND archived_at IS NULL RETURNING *
 ), audited AS (INSERT INTO audit_log (actor_id,event) SELECT $7,'asset.updated:' || id::text FROM changed)
 SELECT `+assetColumns+" FROM changed", append(args, id, input.Revision)...))
 	respondAssetChange(w, r, item, err, 200)
@@ -259,11 +273,21 @@ func changeArchive(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, a
 	if archive {
 		event = "asset.archived:"
 	}
-	item, err := scanAsset(pool.QueryRow(r.Context(), `WITH changed AS (
+	var item assetRecord
+	err := pgx.BeginFunc(r.Context(), pool, func(tx pgx.Tx) error {
+		var locked string
+		if err := tx.QueryRow(r.Context(), "SELECT id::text FROM asset WHERE id=$1 FOR UPDATE", id).Scan(&locked); err != nil {
+			return err
+		}
+		var err error
+		item, err = scanAsset(tx.QueryRow(r.Context(), `WITH changed AS (
 UPDATE asset SET archived_at=CASE WHEN $3::boolean THEN now() ELSE NULL END, revision=revision+1
-WHERE id=$1 AND revision=$2 AND (archived_at IS NULL)=$3 RETURNING *
+WHERE id=$1 AND revision=$2 AND (archived_at IS NULL)=$3
+AND (NOT $3 OR NOT EXISTS (SELECT 1 FROM asset_assignment WHERE asset_id=asset.id AND returned_at IS NULL)) RETURNING *
 ), audited AS (INSERT INTO audit_log (actor_id,event) SELECT $4,$5::text || id::text FROM changed)
 SELECT `+assetColumns+" FROM changed", id, input.Revision, archive, user.ID, event))
+		return err
+	})
 	respondAssetChange(w, r, item, err, 200)
 }
 

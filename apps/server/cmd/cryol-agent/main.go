@@ -77,7 +77,8 @@ func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []st
 	stateDir := fs.String("state-dir", "", "dedicated service-account state directory")
 	localHTTP := fs.Bool("local-http", false, "allow HTTP only for a same-machine loopback test")
 	showToken := fs.Bool("show-token", false, "show enrollment input in an interactive console")
-	interval := fs.Duration("interval", 24*time.Hour, "inventory scan interval")
+	interval := fs.Duration("interval", 15*time.Minute, "inventory scan interval")
+	peripheralInterval := fs.Duration("peripheral-interval", 5*time.Second, "peripheral change detection interval (at least 2s)")
 	if len(args) == 0 {
 		return errors.New("usage: cryol-agent setup|enroll|scan|run -server https://HOST -state-dir DIR [-ca file]")
 	}
@@ -85,7 +86,7 @@ func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []st
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if (mode != "setup" && mode != "enroll" && mode != "scan" && mode != "run") || fs.NArg() != 0 || *stateDir == "" || *interval < time.Minute {
+	if (mode != "setup" && mode != "enroll" && mode != "scan" && mode != "run") || fs.NArg() != 0 || *stateDir == "" || *interval < time.Minute || *peripheralInterval < 2*time.Second {
 		return errors.New("choose setup, enroll, scan or run, provide -state-dir and use a scan interval of at least one minute")
 	}
 	origin, err := parseServerOrigin(*server, *localHTTP)
@@ -188,6 +189,12 @@ func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []st
 	if mode == "scan" {
 		return scan()
 	}
+	monitorCtx, stopMonitor := context.WithCancel(ctx)
+	defer stopMonitor()
+	peripheralStopped := make(chan error, 1)
+	go func() {
+		peripheralStopped <- monitorPeripherals(monitorCtx, client, id, *stateDir, *peripheralInterval, log)
+	}()
 	heartbeat := time.NewTicker(5 * time.Minute)
 	defer heartbeat.Stop()
 	next := time.NewTimer(0)
@@ -195,6 +202,8 @@ func runInventoryWithEnrollment(ctx context.Context, log *slog.Logger, args []st
 	delay := time.Minute
 	for {
 		select {
+		case err := <-peripheralStopped:
+			return fmt.Errorf("peripheral monitoring stopped: %w", err)
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-heartbeat.C:
@@ -460,6 +469,8 @@ func collect(ctx context.Context) (inventory.Snapshot, error) {
 		}
 	}
 	collectPlatform(ctx, &s)
+	report := collectPeripheralReport(ctx)
+	s.Peripherals, s.PeripheralStatus = report.Devices, report.Status
 	s.ScannedAt = time.Now().UTC()
 	return s, s.Validate(s.ScannedAt)
 }

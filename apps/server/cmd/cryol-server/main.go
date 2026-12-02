@@ -66,8 +66,13 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("database startup check failed: %w", err)
 	}
+	sso, err := app.NewSSO(ctx)
+	if err != nil {
+		return err
+	}
 	handler := app.Handler(log, check, version, cfg.WebDir, func(r chi.Router) {
-		app.MountIdentity(r, pool)
+		sso.Mount(r, pool)
+		app.MountIdentity(r, pool, sso)
 		app.MountAssets(r, pool)
 		app.MountAgents(r, pool)
 	})

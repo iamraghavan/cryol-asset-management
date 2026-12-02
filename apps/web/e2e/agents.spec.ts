@@ -11,7 +11,7 @@ test('administrator can view all agent downloads and manage an enrollment token 
   await page.getByLabel('Password', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Sign in' }).click()
   await expect(page.getByRole('heading', { name: 'Endpoint agents' })).toBeVisible()
-  const trigger = page.getByRole('button', { name: 'Agent downloads' })
+  const trigger = page.getByRole('button', { name: 'Agent downloads', exact: true })
   const enrollment = page.getByRole('dialog', { name: 'Agent downloads' })
   await expect(enrollment).toBeHidden()
   await trigger.click()
