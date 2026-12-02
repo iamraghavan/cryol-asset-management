@@ -29,6 +29,9 @@ The folder must be a clean Git checkout. Commit and push development changes
 before using the updater; it never discards, automatically stashes, or force
 resets local work. GitHub updates are fetched and applied by fast-forward only.
 Local changes that have not been pushed cannot reach other users through GitHub.
+If elevation runs under a different Windows account from the checkout owner,
+the updater scopes Git trust to that checkout and its Git directory for each
+command, including the staging clone. It does not change global `safe.directory`.
 
 ## What happens
 

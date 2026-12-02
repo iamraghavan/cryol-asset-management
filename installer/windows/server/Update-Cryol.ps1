@@ -12,6 +12,15 @@ function Invoke-UpdateGit {
     if ($LASTEXITCODE -ne 0) { throw 'Git command failed. Verify GitHub access and the selected branch.' }
     return ($result -join "`n").Trim()
 }
+function Copy-UpdateCheckout {
+    param([string]$Root, [string]$Destination)
+    # Local clone's upload-pack checks the .git directory, rather than only the
+    # working tree. Trust these two exact paths for this invocation and children.
+    # Never add a global exception or safe.directory=*.
+    $gitDirectory = Invoke-UpdateGit $Root @('rev-parse','--absolute-git-dir')
+    Invoke-Native 'git.exe' @('-c',"safe.directory=$Root",'-c',"safe.directory=$gitDirectory",
+        'clone','--no-hardlinks','--no-checkout','--',$Root,$Destination)
+}
 function Assert-ManagedPath {
     param([string]$Root, [string]$Path)
     $prefix = [IO.Path]::GetFullPath($Root).TrimEnd('\') + '\'
@@ -145,7 +154,7 @@ function Start-CryolUpdate {
         Ensure-Tools
         # A separate checkout builds without changing the installed frontend or binaries.
         $stage = Join-Path $work 'source'
-        Invoke-Native 'git.exe' @('clone','--no-hardlinks','--no-checkout','--',$root,$stage)
+        Copy-UpdateCheckout $root $stage
         Invoke-UpdateGit $stage @('checkout','--detach',$target) | Out-Null
         Import-CryolEnvironment (Join-Path $root '.env')
         $environmentHash = (Get-FileHash -LiteralPath (Join-Path $root '.env')).Hash

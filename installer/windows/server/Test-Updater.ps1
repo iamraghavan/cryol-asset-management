@@ -50,10 +50,23 @@ try {
     $forward=Invoke-UpdateGit $old @('rev-parse','HEAD')
     Invoke-UpdateGit $old @('merge-base','--is-ancestor',$initial,$forward) | Out-Null
     Assert-Throws { Invoke-UpdateGit $old @('merge-base','--is-ancestor',$forward,$initial) }
+    # Git's owner simulation reproduces an elevated launcher reading a checkout
+    # owned by a different Windows account, including clone's upload-pack child.
+    $previousOwnerTest=$env:GIT_TEST_ASSUME_DIFFERENT_OWNER
+    $configBefore=@(& git.exe config --global --get-all safe.directory) -join "`n"
+    try {
+        $env:GIT_TEST_ASSUME_DIFFERENT_OWNER='1'
+        Assert-Throws { Invoke-Native 'git.exe' @('clone','--no-hardlinks','--no-checkout','--',$old,(Join-Path $test 'untrusted-clone')) }
+        $trusted=Join-Path $test 'trusted-clone'
+        Copy-UpdateCheckout $old $trusted
+        Invoke-UpdateGit $trusted @('checkout','--detach',$forward) | Out-Null
+        if ((Invoke-UpdateGit $trusted @('rev-parse','HEAD')) -ne $forward) { throw 'Cross-owner clone did not check out the expected version.' }
+    } finally { $env:GIT_TEST_ASSUME_DIFFERENT_OWNER=$previousOwnerTest }
+    if ((@(& git.exe config --global --get-all safe.directory) -join "`n") -cne $configBefore) { throw 'Updater changed global Git trust configuration.' }
     # Concurrent updater file lock cannot be acquired twice.
     $first=[IO.File]::Open((Join-Path $test 'lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
     try { Assert-Throws { [IO.File]::Open((Join-Path $test 'lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None) } } finally { $first.Dispose() }
-    Write-Host 'Updater parsing, parameters, credentials, path containment, immutable migrations, downgrades, Git history, dirty checkout and concurrency checks passed.'
+    Write-Host 'Updater parsing, parameters, credentials, paths, migrations, Git history, cross-owner clone, global trust preservation and concurrency checks passed.'
 } finally {
     $resolved=[IO.Path]::GetFullPath($test)
     if (!$resolved.StartsWith([IO.Path]::GetFullPath([IO.Path]::GetTempPath()),[StringComparison]::OrdinalIgnoreCase) -or (Split-Path $resolved -Leaf) -notlike 'cryol-updater-test-*') { throw 'Unexpected test cleanup path.' }
