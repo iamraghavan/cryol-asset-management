@@ -23,6 +23,8 @@ try{
   Start-Sleep -Seconds 1
  }
  if(!$window){throw 'No interactive UI Automation window was available.'}
+ $transform=$null
+ if($window.TryGetCurrentPattern([System.Windows.Automation.TransformPattern]::Pattern,[ref]$transform) -and $transform.Current.CanResize){$transform.Resize(700,800);Start-Sleep -Milliseconds 300}
  if(!(Find-Name $window 'Organization name')){throw 'Organization field lacks an accessible name.'}
  $profile=Find-Name $window 'Install for'
  $profile.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()

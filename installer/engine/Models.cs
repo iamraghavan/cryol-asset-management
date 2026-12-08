@@ -38,6 +38,7 @@ public sealed record SetupConfig
         if (PublicUrl.Any(char.IsControl) || !Uri.TryCreate(PublicUrl, UriKind.Absolute, out var origin) || origin.UserInfo != "" || origin.Query != "" || origin.Fragment != "" || origin.AbsolutePath != "/" || !new[] { "http", "https" }.Contains(origin.Scheme)) throw new SetupException("INVALID_PUBLIC_URL", "Enter an HTTP or HTTPS application origin without credentials, a path or a query.");
         if (origin.Scheme != "https" && !origin.IsLoopback) throw new SetupException("HTTPS_REQUIRED", "A network-accessible application requires HTTPS.");
         if (!Regex.IsMatch(Hostname, "^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$") || Port < 1024 || Port > 65535) throw new SetupException("INVALID_HOST", "Choose a valid hostname and port from 1024 to 65535.");
+        if(Profile!="client" && (!string.Equals(origin.Host,Hostname,StringComparison.OrdinalIgnoreCase) || origin.Port!=Port)) throw new SetupException("HOST_MISMATCH","The application hostname and port must match the public application URL.");
         if (!Path.IsPathRooted(Directory) || Directory.IndexOfAny(['\r', '\n', '"']) >= 0 || Path.GetFullPath(Directory).TrimEnd(Path.DirectorySeparatorChar) == Path.GetPathRoot(Directory)?.TrimEnd(Path.DirectorySeparatorChar)) throw new SetupException("INVALID_DIRECTORY", "Choose an absolute application folder, not a filesystem root.");
         ValidateFolder(Directory);
         if (DataDirectory != "") ValidateFolder(DataDirectory);

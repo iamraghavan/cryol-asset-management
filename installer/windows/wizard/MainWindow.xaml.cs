@@ -22,6 +22,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        Root.SizeChanged += (_, _) => { var narrow=Root.ActualWidth<820; NavigationColumn.Width=new GridLength(narrow?0:236); NavigationPane.Visibility=narrow?Visibility.Collapsed:Visibility.Visible; Body.Padding=narrow?new Thickness(16):new Thickness(36,32,36,32); StepCount.Visibility=narrow?Visibility.Collapsed:Visibility.Visible; };
         AppWindow.Resize(new Windows.Graphics.SizeInt32(1080, 780));
         SystemBackdrop = new MicaBackdrop();
         if (File.Exists(Path.Combine(AppContext.BaseDirectory, "assets/cryol.ico"))) AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "assets/cryol.ico"));
@@ -101,6 +102,7 @@ public sealed partial class MainWindow : Window
                 Text("Application hostname", config.Hostname, value => config = config with { Hostname = value });
                 Text("Public application URL", config.PublicUrl, value => config = config with { PublicUrl = value });
                 Text("Application port", config.Port.ToString(), value => { if (int.TryParse(value, out var port)) config = config with { Port = port }; });
+                Paragraph("Use the same hostname and port in the public URL. Network access requires the enterprise HTTPS profile.");
                 Text("Existing PostgreSQL runtime URL (optional)", config.DatabaseUrl, value => config = config with { DatabaseUrl = value }, true);
                 Text("Existing PostgreSQL migration URL (optional)", config.MigrationDatabaseUrl, value => config = config with { MigrationDatabaseUrl = value }, true);
                 Text("Keycloak realm URL (optional when installing Keycloak)", config.KeycloakIssuer, value => config = config with { KeycloakIssuer = value });
@@ -112,7 +114,7 @@ public sealed partial class MainWindow : Window
             case 7:
                 Toggle("Create a desktop shortcut", config.DesktopShortcut, value => config = config with { DesktopShortcut = value });
                 Toggle("Create Start menu shortcuts", config.StartMenuShortcut, value => config = config with { StartMenuShortcut = value });
-                Toggle("Start application services automatically when Windows boots", config.AutoStart, value => config = config with { AutoStart = value });
+                if(config.Profile!="client") Toggle("Start application services automatically when Windows boots", config.AutoStart, value => config = config with { AutoStart = value });
                 Paragraph("Service startup does not launch a browser or sign a user in. Keycloak authentication is required when someone opens Cryol.");
                 break;
             case 8:

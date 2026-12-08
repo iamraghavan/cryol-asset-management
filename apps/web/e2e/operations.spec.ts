@@ -24,6 +24,8 @@ async function fixture(page: Page, readOnly = false) {
     if (path === '/auth/me') result = { id: 'operator', username: 'test-operator', permissions }
     else if (path === '/system/organizations') result = { items: [{ slug: 'default', name: 'Test organization', ssoEnabled: false }] }
     else if (path === '/auth/methods') result = { oidc: false }
+    else if (path === '/classification-tags') result = { items: [] }
+    else if (path === '/classification-options') result = { categories: [{ code: 'type', label: 'Type', options: [] }, { code: 'department', label: 'Department', options: [{ tag: 'department:finance', value: 'finance', label: 'Finance' }] }] }
     else if (path === '/assets') {
       if (method === 'POST') {
         const body = route.request().postDataJSON() as Row
@@ -33,7 +35,8 @@ async function fixture(page: Page, readOnly = false) {
     } else if (path.startsWith('/assets/')) {
       const parts = path.split('/')
       const item = assets.find(a => a.id === parts[2])
-      if (parts[3] === 'lifecycle') {
+      if (parts[3] === 'endpoints') result = { items: [] }
+      else if (parts[3] === 'lifecycle') {
         if (method === 'POST' && item) { item.lifecycleState = route.request().postDataJSON().state; item.revision = Number(item.revision) + 1 }
         result = { items: [] }
       } else result = { ...item, history: [] }
@@ -124,10 +127,13 @@ for (const width of [390, 1440]) {
     await page.getByRole('button', { name: 'Close panel' }).click()
     await page.getByRole('button', { name: 'Add asset', exact: true }).click()
     await page.getByLabel('Asset name', { exact: true }).fill('New tagged laptop')
-    await page.getByPlaceholder('department:finance, site:chennai, critical').fill('Finance, site:Chennai')
+    await page.getByRole('combobox', { name: 'Tag category' }).selectOption('department')
+    await page.getByRole('combobox', { name: 'Choose classification tag' }).selectOption('department:finance')
+    await page.getByRole('textbox', { name: 'Classification tags', exact: true }).fill('site:Chennai')
+    await page.getByRole('textbox', { name: 'Classification tags', exact: true }).press('Enter')
     await page.getByRole('button', { name: 'Save asset' }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
-    expect(data.assets.at(-1)?.tags).toEqual(['finance', 'site:chennai'])
+    expect(data.assets.at(-1)?.tags).toEqual(['department:finance', 'site:chennai'])
     await page.goto('/console/operations/hardware')
     await expect(page.getByRole('cell', { name: 'Test endpoint', exact: true })).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)).toBe(false)

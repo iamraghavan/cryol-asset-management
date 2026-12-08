@@ -86,6 +86,7 @@ public sealed class InstallationEngine(IProgress<ProgressEvent> progress)
 
     private static async Task ClientShortcuts(SetupConfig config, string root, CancellationToken cancel)
     {
+        if(!config.DesktopShortcut && !config.StartMenuShortcut)return;
         if (OperatingSystem.IsWindows())
         {
             var shortcut = "[InternetShortcut]\r\nURL=" + config.PublicUrl + "\r\n";
@@ -94,8 +95,9 @@ public sealed class InstallationEngine(IProgress<ProgressEvent> progress)
         }
         else if (OperatingSystem.IsLinux())
         {
-            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local/share/applications"); Directory.CreateDirectory(folder);
-            File.WriteAllText(Path.Combine(folder, "cryol.desktop"), "[Desktop Entry]\nType=Link\nName=Cryol Asset Management\nURL=" + config.PublicUrl + "\nIcon=cryol\n");
+            var shortcut="[Desktop Entry]\nType=Link\nName=Cryol Asset Management\nURL=" + config.PublicUrl + "\nIcon=cryol\n";
+            if(config.StartMenuShortcut){var folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),".local/share/applications");Directory.CreateDirectory(folder);File.WriteAllText(Path.Combine(folder,"cryol.desktop"),shortcut);}
+            if(config.DesktopShortcut){var folder=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);if(folder=="")folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Desktop");Directory.CreateDirectory(folder);File.WriteAllText(Path.Combine(folder,"Cryol.desktop"),shortcut);}
         }
         else if (OperatingSystem.IsMacOS()) File.WriteAllText(Path.Combine(root, "Cryol.webloc"), "<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>URL</key><string>" + System.Security.SecurityElement.Escape(config.PublicUrl) + "</string></dict></plist>");
         await Task.CompletedTask;

@@ -31,6 +31,7 @@ public static class ContainerProvisioner
         File.Copy(Packages.Inside(release, "deploy/init-roles.sh"), Path.Combine(settings, "init-roles.sh"), true);
         File.Copy(Packages.Inside(release, "deploy/nginx.conf"), Path.Combine(settings, "nginx.conf"), true);
         var composeEnvironment = new Dictionary<string, string>(secrets) { ["PUBLIC_URL"] = config.PublicUrl.TrimEnd('/'), ["PUBLIC_HOST"] = origin.Host, ["PUBLIC_PORT"] = origin.Port.ToString(), ["KEYCLOAK_CLIENT_ID"] = config.KeycloakClientId };
+        composeEnvironment["CRYOL_RESTART_POLICY"] = config.AutoStart ? "unless-stopped" : "no";
         var imageFile = Packages.Inside(release, "images/images.env");
         if (!File.Exists(imageFile)) throw new SetupException("IMAGE_MANIFEST_MISSING", "The enterprise release must include signed, digest-pinned image references.");
         foreach (var line in File.ReadAllLines(imageFile)) {
