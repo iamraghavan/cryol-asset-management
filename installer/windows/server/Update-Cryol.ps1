@@ -76,9 +76,43 @@ function Assert-MigrationUpgrade {
     foreach ($file in @(Get-ChildItem -LiteralPath $old -Filter '*.sql')) {
         if ($file.Name -match '^(\d+)_' -and [int]$Matches[1] -le $Version) {
             $target = Join-Path $new $file.Name
+            if (!(Test-Path -LiteralPath $target) -and (Test-Path -LiteralPath (Join-Path $new '00013_unified_endpoint_platform.sql'))) {
+                $archived = Join-Path $new ('lineages/peripherals/'+$file.Name)
+                if (Test-Path -LiteralPath $archived) {$target=$archived}
+            }
             if (!(Test-Path -LiteralPath $target) -or [IO.File]::ReadAllText($file.FullName).Replace("`r`n","`n") -cne [IO.File]::ReadAllText($target).Replace("`r`n","`n")) { throw "Published migration changed or disappeared: $($file.Name). Update blocked." }
         }
     }
+}
+function Set-UpdateRuntimeRole {
+    param($Db,[string]$Bin,[string]$Local,[string]$Installation)
+    $path=Join-Path $Local 'runtime-database.private.json'
+    $unsafe=Invoke-UpdateSql $Db $Bin 'SELECT rolsuper OR rolbypassrls OR rolcreatedb OR rolcreaterole FROM pg_roles WHERE rolname=current_user;'
+    if ($unsafe -ne 't' -and !(Test-Path -LiteralPath $path)) {return $env:CRYOL_DATABASE_URL}
+    if (Test-Path -LiteralPath $path) {
+        $runtime=(Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json).databaseUrl
+        $runtimeDb=Get-UpdateDatabase $runtime
+        if($runtimeDb.Host -ne $Db.Host -or $runtimeDb.Port -ne $Db.Port -or $runtimeDb.Database -ne $Db.Database -or $runtimeDb.User -notmatch '^cryol_runtime_[0-9a-f]{12}$'){throw 'Runtime role registration does not match this database.'}
+        $role=$runtimeDb.User
+        $create=''
+    }else{
+        $identifier=$Installation.Replace('-','').ToLowerInvariant()
+        if($identifier -notmatch '^[0-9a-f]{32}$'){throw 'Invalid installation identity.'}
+        $role='cryol_runtime_'+$identifier.Substring(0,12)
+        $bytes=New-Object byte[] 32;$rng=[Security.Cryptography.RandomNumberGenerator]::Create();$rng.GetBytes($bytes);$rng.Dispose()
+        $password=[BitConverter]::ToString($bytes).Replace('-','').ToLowerInvariant()
+        $create="CREATE ROLE $role LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB PASSWORD '$password';"
+        $runtime='postgres://'+$role+':'+$password+'@'+$Db.Host+':'+$Db.Port+'/'+$Db.Database+'?sslmode=disable'
+    }
+    $old=$env:PGPASSWORD
+    try{
+        $env:PGPASSWORD=$Db.Password
+        ($create+" GRANT USAGE ON SCHEMA public TO $role; GRANT SELECT,INSERT,UPDATE,DELETE ON ALL TABLES IN SCHEMA public TO $role; GRANT USAGE,SELECT ON ALL SEQUENCES IN SCHEMA public TO $role;") | & (Join-Path $Bin 'psql.exe') -X -w -h $Db.Host -p $Db.Port -U $Db.User -d $Db.Database -v ON_ERROR_STOP=1 -f - | Out-Null
+        if($LASTEXITCODE -ne 0){throw 'Cannot provision the restricted application role. Use a migration account with role and schema privileges.'}
+    }finally{$env:PGPASSWORD=$old}
+    [IO.File]::WriteAllText($path,(@{databaseUrl=$runtime}|ConvertTo-Json),[Text.UTF8Encoding]::new($false))
+    Protect-LocalPath $path
+    return $runtime
 }
 function Wait-UpdateReady {
     param($Process, [string]$Url)
@@ -245,6 +279,7 @@ function Start-CryolUpdate {
         Invoke-Native (Join-Path $work 'cryol-cli.exe') @('migrate')
         Invoke-Native (Join-Path $work 'cryol-cli.exe') @('schema-check')
         if ((Invoke-UpdateSql $db $PostgresBin 'SELECT id FROM installation_info WHERE singleton;') -ne $identity) { throw 'Database installation identity changed unexpectedly.' }
+        $env:CRYOL_DATABASE_URL=Set-UpdateRuntimeRole $db $PostgresBin $local $identity
         $state.phase='deploying'; $state | ConvertTo-Json | Set-Content -LiteralPath $journal -Encoding UTF8
         Copy-Item -LiteralPath (Join-Path $work 'cryol-server.exe') -Destination $server -Force
         Copy-Item -LiteralPath (Join-Path $work 'cryol-cli.exe') -Destination $cli -Force

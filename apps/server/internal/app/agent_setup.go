@@ -118,7 +118,7 @@ func setupOptions(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	reply(w, http.StatusOK, map[string]any{
-		"origin": origin, "platforms": platforms, "windowsInstaller": installerAvailable,
+		"origin": origin, "platforms": platforms, "windowsInstaller": installerAvailable && (requestOrganization(r) == "" || requestOrganization(r) == "default"),
 		"windowsInstallerTest": installerAvailable && os.Getenv("CRYOL_WINDOWS_AGENT_INSTALLER_TEST") == "1", "publicCA": caAvailable,
 		"windowsInstallerBundledCA": installerAvailable && os.Getenv("CRYOL_WINDOWS_AGENT_INSTALLER_BUNDLED_CA") == "1",
 	})
@@ -151,6 +151,10 @@ func openWindowsInstaller() (*os.File, error) {
 }
 
 func serveWindowsInstaller(w http.ResponseWriter, r *http.Request) {
+	if slug := requestOrganization(r); slug != "" && slug != "default" {
+		fail(w, r, 409, "ORGANIZATION_BUNDLE_REQUIRED", "Download the Windows service ZIP from this organization to carry its enrollment context.")
+		return
+	}
 	origin, ok := setupOrigin(r)
 	if !ok || !strings.HasPrefix(origin, "https://") {
 		fail(w, r, 409, "SETUP_ORIGIN_UNAVAILABLE", "Configure the endpoint-facing HTTPS server before downloading the installer.")
@@ -220,7 +224,7 @@ func serveSetup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	archive := zip.NewWriter(w)
 	defer archive.Close()
-	name, script := setupLauncher(platform, origin)
+	name, script := setupLauncherForOrganization(platform, origin, requestOrganization(r))
 	launcher := &zip.FileHeader{Name: name, Method: zip.Deflate}
 	launcher.SetMode(0755)
 	entry, err := archive.CreateHeader(launcher)
@@ -292,10 +296,20 @@ func setupCA() ([]byte, error) {
 }
 
 func setupLauncher(platform, origin string) (string, string) {
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(origin)))[:16]
+	return setupLauncherForOrganization(platform, origin, "")
+}
+func setupLauncherForOrganization(platform, origin, slug string) (string, string) {
+	identity := origin
+	if slug != "" && slug != "default" {
+		identity += "|" + slug
+	}
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(identity)))[:16]
 	local := ""
+	if slug != "" && slug != "default" {
+		local = " -organization " + slug
+	}
 	if strings.HasPrefix(origin, "http://") {
-		local = " -local-http"
+		local += " -local-http"
 	}
 	if platform == "windows" {
 		main := `"%~dp0cryol-agent.exe" install-service -server "` + origin + `" -interval 5m -show-token` + local

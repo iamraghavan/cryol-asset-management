@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -16,28 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var tagFormat = regexp.MustCompile(`^[a-z0-9][a-z0-9._:/-]{0,47}$`)
 var errOperationConflict = errors.New("record changed or operation not allowed")
-
-func normalizeTags(input []string) ([]string, error) {
-	if len(input) > 32 {
-		return nil, errors.New("Use at most 32 classification tags.")
-	}
-	tags := []string{}
-	seen := map[string]bool{}
-	for _, value := range input {
-		value = strings.ToLower(strings.TrimSpace(value))
-		if !tagFormat.MatchString(value) {
-			return nil, errors.New("Tags must be 1–48 letters, digits, dots, underscores, colons, slashes or hyphens, starting with a letter or digit.")
-		}
-		if !seen[value] {
-			tags = append(tags, value)
-			seen[value] = true
-		}
-	}
-	sort.Strings(tags)
-	return tags, nil
-}
 
 func MountAssetOperations(r chi.Router, pool *pgxpool.Pool) {
 	r.Group(func(r chi.Router) {

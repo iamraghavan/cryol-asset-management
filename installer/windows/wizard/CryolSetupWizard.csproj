@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType><TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>Cryol.Setup</RootNamespace><ApplicationManifest>app.manifest</ApplicationManifest>
+    <UseWinUI>true</UseWinUI><WindowsPackageType>None</WindowsPackageType>
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained><SelfContained>true</SelfContained>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers><Platforms>x64;ARM64</Platforms>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable><Version>0.2.0</Version>
+    <ApplicationIcon>assets/cryol.ico</ApplicationIcon><EnableMsixTooling>false</EnableMsixTooling>
+  </PropertyGroup>
+  <ItemGroup><PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" /></ItemGroup>
+  <ItemGroup><ProjectReference Include="../../engine/Cryol.Installation.csproj" /><Compile Remove="Bootstrap.cs" /></ItemGroup>
+  <ItemGroup><Content Update="assets/cryol.png" CopyToOutputDirectory="PreserveNewest" /><Content Include="../../EULA.txt" Link="EULA.txt" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+</Project>

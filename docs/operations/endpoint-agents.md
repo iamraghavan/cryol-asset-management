@@ -1,6 +1,6 @@
 # Endpoint discovery
 
-The endpoint workflow collects inventory from authorized Windows, Linux and macOS computers. Agent connections require direct HTTPS to the Cryol server. Configure `CRYOL_TLS_CERT` and `CRYOL_TLS_KEY` with a certificate matching the server name. Give the agent the internal CA PEM through `-ca` when the system trust store does not already include it. Enrollment uses an outbound HTTPS connection and a one-use token valid for 15 minutes.
+The endpoint workflow collects inventory from authorized Windows, Linux and macOS computers. Agent connections require direct HTTPS to the Cryol server. Configure `CRYOL_TLS_CERT` and `CRYOL_TLS_KEY` with a certificate matching the server name. Give the agent the internal CA PEM through `-ca` when the system trust store does not already include it. Enrollment uses an outbound HTTPS connection and a one-use token valid for five hours by default. Administrators can configure new-token lifetime from one to 168 hours under Organization settings; existing tokens retain their expiry.
 
 ## Operation
 
@@ -19,7 +19,7 @@ Use a dedicated user and state directory. On Linux the directory must exclude gr
 | Linux | Hostname, architecture, OS name, CPU description and logical count, memory, readable DMI identity, network adapters and addresses, and installed dpkg or rpm packages |
 | Windows | Hostname, architecture, OS registry version fields, CPU description and logical count, system manufacturer and model, reported BIOS vendor/version, physical memory, fixed drive capacity and available space, network adapters and addresses, and machine-wide uninstall entries from 32-bit and 64-bit registry views |
 
-Missing fields are displayed as unknown. Per-user Windows installs, drivers, physical disk and firmware details beyond the values above, peripherals, changes, and software entitlement reconciliation remain pending. Snapshots are retained in PostgreSQL. Automated retention, signed installer packaging, Linux service setup and native execution tests remain open.
+Missing fields are displayed as unknown. Per-user Windows installs, drivers, physical disk and firmware details beyond the values above, peripherals and automated software entitlement reconciliation remain pending. Cross-scan hardware/software differences are available under Inventory changes. Snapshots are retained in PostgreSQL. Automated retention, signed installer packaging, Linux service setup and native execution tests remain open.
 
 References: [Windows Installer uninstall registry key](https://learn.microsoft.com/en-us/windows/win32/msi/uninstall-registry-key), [Debian dpkg-query](https://manpages.debian.org/stable/dpkg/dpkg-query.1.en.html).
 

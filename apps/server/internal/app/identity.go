@@ -41,11 +41,12 @@ func (b *loginBudget) allow() bool {
 	return true
 }
 
-func MountIdentity(r chi.Router, pool *pgxpool.Pool, sso ...*SSO) {
-	ssoOnly := len(sso) > 0 && sso[0] != nil
+func MountIdentity(r chi.Router, pool *pgxpool.Pool, sso ...bool) {
+	ssoOnly := len(sso) > 0 && sso[0]
 	limit := loginBudget{slots: make(chan struct{}, 4)}
 	r.Group(func(r chi.Router) {
 		r.Use(http.NewCrossOriginProtection().Handler)
+		mountEnrollmentPolicy(r, pool)
 		r.Post("/api/v1/auth/login", func(w http.ResponseWriter, r *http.Request) {
 			if ssoOnly {
 				fail(w, r, http.StatusForbidden, "LOCAL_LOGIN_DISABLED", "Sign in with Keycloak.")
@@ -122,7 +123,7 @@ func MountIdentity(r chi.Router, pool *pgxpool.Pool, sso ...*SSO) {
 			_, err := pool.Exec(r.Context(), `WITH saved AS (
 INSERT INTO organization_profile (name,address,contact,timezone,currency,financial_year_month,asset_prefix)
 VALUES ($1,$2,$3,$4,$5,$6,$7)
-ON CONFLICT (singleton) DO UPDATE SET name=excluded.name,address=excluded.address,contact=excluded.contact,
+ON CONFLICT (organization_id,singleton) DO UPDATE SET name=excluded.name,address=excluded.address,contact=excluded.contact,
 timezone=excluded.timezone,currency=excluded.currency,financial_year_month=excluded.financial_year_month,
 asset_prefix=excluded.asset_prefix,updated_at=now() RETURNING singleton
 ) INSERT INTO audit_log (actor_id,event) SELECT $8,'organization.profile.updated' FROM saved`,
@@ -158,7 +159,7 @@ func (p organization) valid() bool {
 }
 
 func readToken(r *http.Request) string {
-	cookie, err := r.Cookie(sessionCookie)
+	cookie, err := r.Cookie(cookieName(r))
 	if err != nil {
 		return ""
 	}
@@ -167,7 +168,7 @@ func readToken(r *http.Request) string {
 
 func setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
 	http.SetCookie(w, &http.Cookie{
-		Name: sessionCookie, Value: value, Path: "/", MaxAge: maxAge,
+		Name: cookieName(r), Value: value, Path: "/", MaxAge: maxAge,
 		HttpOnly: true, Secure: r.TLS != nil, SameSite: http.SameSiteStrictMode,
 	})
 }

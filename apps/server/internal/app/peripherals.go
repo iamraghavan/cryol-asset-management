@@ -70,7 +70,7 @@ func applyPeripheralReport(ctx context.Context, tx pgx.Tx, agent string, report 
 			kind = "connected"
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO peripheral_device(agent_id,device_key,name,class,transport,manufacturer,serial,health,connected,first_seen,last_seen,changed_at)
-         VALUES($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$9,$9) ON CONFLICT(agent_id,device_key) DO UPDATE SET
+         VALUES($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$9,$9) ON CONFLICT(organization_id,agent_id,device_key) DO UPDATE SET
          name=excluded.name,class=excluded.class,transport=excluded.transport,manufacturer=excluded.manufacturer,serial=excluded.serial,health=excluded.health,
          connected=true,last_seen=excluded.last_seen,changed_at=CASE WHEN NOT peripheral_device.connected THEN excluded.changed_at ELSE peripheral_device.changed_at END`, agent, d.ID, d.Name, d.Class, d.Transport, d.Manufacturer, d.Serial, d.Health, report.ScannedAt)
 		if err != nil {

@@ -11,6 +11,8 @@ foreach ($line in [IO.File]::ReadAllLines((Join-Path $root '.env'))) {
 $paths = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'runtime-paths.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $env:CRYOL_WEB_DIR = $paths.web
 $env:CRYOL_AGENT_DOWNLOAD_DIR = $paths.downloads
+$runtimeDatabase=Join-Path $PSScriptRoot 'runtime-database.private.json'
+if(Test-Path -LiteralPath $runtimeDatabase){$env:CRYOL_DATABASE_URL=(Get-Content -LiteralPath $runtimeDatabase -Raw -Encoding UTF8 | ConvertFrom-Json).databaseUrl}
 Set-Location -LiteralPath $root
 & (Join-Path $PSScriptRoot 'cryol-server.exe')
 exit $LASTEXITCODE

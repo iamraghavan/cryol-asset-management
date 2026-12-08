@@ -3,20 +3,26 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { Workspace } from './workspace'
+import { redirectToIdentity } from './lib/navigation'
+
+vi.mock('./lib/navigation', () => ({ redirectToIdentity: vi.fn(), showSignedOutPage: vi.fn() }))
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+  vi.clearAllMocks()
+  window.history.replaceState({}, '', '/')
 })
 
-it('offers Keycloak SSO when configured', async () => {
+it('automatically opens Keycloak without presenting local login fields', async () => {
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
     if (path === '/api/v1/auth/me') return new Response(null, { status: 401 })
-    if (path === '/api/v1/auth/config') return Response.json({ ssoEnabled: true })
+    if (path === '/api/v1/auth/methods') return Response.json({ oidc: true })
     throw new Error('Unexpected request')
   }))
   render(<QueryClientProvider client={new QueryClient()}><MemoryRouter><Workspace /></MemoryRouter></QueryClientProvider>)
-  expect((await screen.findByRole('link', { name: 'Sign in with Keycloak' })).getAttribute('href')).toBe('/api/v1/auth/sso/login')
+  await screen.findByRole('heading', { name: 'Opening Keycloak…' })
+  expect(redirectToIdentity).toHaveBeenCalledWith(expect.stringContaining('/api/v1/auth/oidc/start?organization=default&returnTo='))
   expect(screen.queryByLabelText('Username')).toBeNull()
   expect(screen.queryByLabelText('Password')).toBeNull()
   expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
@@ -39,6 +45,10 @@ it('signs in, loads the authorized profile, and signs out', async () => {
         }
         authenticated = true
         return Response.json({ status: 'authenticated' })
+      case '/api/v1/auth/methods':
+        return Response.json({ oidc: false })
+      case '/api/v1/administration/enrollment-policy':
+        return Response.json({ enrollmentTokenHours: 5 })
       case '/api/v1/organization/profile':
         return Response.json({ name: 'Example workshop', address: '', contact: '', timezone: 'UTC', currency: 'USD', financialYearMonth: 1, assetPrefix: 'CRY' })
       case '/api/v1/auth/logout':
@@ -80,6 +90,7 @@ it('takes a newly configured organization to the dashboard', async () => {
       if (init?.method === 'PUT') profile = JSON.parse(String(init.body))
       return Response.json(profile)
     }
+    if (path === '/api/v1/administration/enrollment-policy') return Response.json({ enrollmentTokenHours: 5 })
     if (path === '/api/v1/dashboard/summary') return Response.json({ totalAssets: 0 })
     throw new Error('Unexpected request')
   }))
@@ -96,6 +107,6 @@ it('takes a newly configured organization to the dashboard', async () => {
   fireEvent.change(await screen.findByLabelText('Organization name'), { target: { value: 'Example workshop' } })
   fireEvent.click(screen.getByRole('button', { name: 'Save profile' }))
   await screen.findByRole('heading', { name: 'Dashboard' })
-  await screen.findByText('Example workshop')
+  await screen.findByText(/^Example workshop/)
   expect(screen.getByRole('link', { name: 'Open asset registry' }).getAttribute('href')).toBe('/console/assets')
 })

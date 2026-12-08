@@ -41,7 +41,7 @@ func TestEndpointContextAndLiveAlerts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := Handler(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "test", "", func(r chi.Router) { MountIdentity(r, pool, &SSO{}); MountAssets(r, pool); MountAgents(r, pool) })
+	handler := Handler(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "test", "", func(r chi.Router) { MountIdentity(r, pool, true); MountAssets(r, pool); MountAgents(r, pool) })
 	call := func(method, path string, body any, want int, credential string) *httptest.ResponseRecorder {
 		t.Helper()
 		raw, _ := json.Marshal(body)
@@ -102,7 +102,7 @@ func TestEndpointContextAndLiveAlerts(t *testing.T) {
 	}
 	api("PATCH", "/agents/"+agentID+"/peripherals/pnp%3Akeyboard/tags", map[string]any{"tags": []string{"critical", "type:keyboard"}, "revision": 1}, 200)
 	api("PATCH", "/agents/"+agentID+"/peripherals/pnp:keyboard/tags", map[string]any{"tags": []string{"stale"}, "revision": 1}, 409)
-	api("PATCH", "/agents/"+agentID+"/peripherals/pnp:mouse/tags", map[string]any{"tags": []string{"bad tag"}, "revision": 1}, 422)
+	api("PATCH", "/agents/"+agentID+"/peripherals/pnp:mouse/tags", map[string]any{"tags": []string{"bad!tag"}, "revision": 1}, 422)
 	devices := api("GET", "/peripherals?agent="+agentID+"&tag=department:finance", nil, 200).Body.String()
 	if !strings.Contains(devices, "Office keyboard") || !strings.Contains(devices, "location:chennai") {
 		t.Fatal("peripheral inheritance missing", devices)

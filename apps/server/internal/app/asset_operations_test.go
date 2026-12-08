@@ -41,7 +41,12 @@ func TestAssetOperationsAndPeripheralHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := Handler(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "test", "", func(r chi.Router) { MountIdentity(r, pool, &SSO{}); MountAssets(r, pool); MountAgents(r, pool) })
+	handler := Handler(slog.New(slog.NewTextHandler(io.Discard, nil)), nil, "test", "", func(r chi.Router) {
+		MountIdentity(r, pool, true)
+		MountAssets(r, pool)
+		MountAgents(r, pool)
+		MountSearch(r, pool)
+	})
 	call := func(method, path string, body any, want int, credential string) *httptest.ResponseRecorder {
 		t.Helper()
 		raw, _ := json.Marshal(body)
@@ -76,8 +81,11 @@ func TestAssetOperationsAndPeripheralHistory(t *testing.T) {
 	if len(a.Tags) != 2 || a.Tags[1] != "type:laptop" {
 		t.Fatalf("tags not normalized: %+v", a.Tags)
 	}
-	createBad := map[string]any{"name": "Invalid", "tags": []string{"bad tag"}}
+	createBad := map[string]any{"name": "Invalid", "tags": []string{"bad!tag"}}
 	api("POST", "/assets", createBad, 422)
+	if !strings.Contains(api("GET", "/search?q=finance", nil, 200).Body.String(), a.ID) {
+		t.Fatal("cross-inventory search omitted asset")
+	}
 	if !strings.Contains(api("GET", "/assets?tag=department:finance", nil, 200).Body.String(), a.ID) {
 		t.Fatal("tag filter failed")
 	}

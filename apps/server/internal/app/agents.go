@@ -72,7 +72,7 @@ func MountAgents(r chi.Router, pool *pgxpool.Pool) {
 			var expires time.Time
 			err := pool.QueryRow(r.Context(), `WITH entry AS (
 INSERT INTO agent_enrollment(token_digest, created_by, expires_at)
-VALUES ($1,$2,now()+interval '15 minutes') RETURNING id,expires_at
+VALUES ($1,$2,now()+make_interval(hours => (SELECT enrollment_token_hours FROM agent_policy WHERE singleton))) RETURNING id,expires_at
 ), audit AS (INSERT INTO audit_log(actor_id,event) SELECT $2,'agent.enrollment.issued:'||id::text FROM entry)
 SELECT id::text,expires_at FROM entry`, digest[:], user.ID).Scan(&id, &expires)
 			if err != nil {
@@ -81,6 +81,7 @@ SELECT id::text,expires_at FROM entry`, digest[:], user.ID).Scan(&id, &expires)
 			}
 			reply(w, 201, map[string]any{"id": id, "token": token, "expiresAt": expires})
 		})
+		r.Get("/api/v1/agents/summary", func(w http.ResponseWriter, r *http.Request) { endpointSummary(w, r, pool) })
 		r.Get("/api/v1/agents", func(w http.ResponseWriter, r *http.Request) {
 			user, ok := authorize(w, r, pool, "agents.read")
 			if !ok {
@@ -149,6 +150,7 @@ SELECT id::text,expires_at FROM entry`, digest[:], user.ID).Scan(&id, &expires)
 			})
 		})
 		r.Post("/enroll", func(w http.ResponseWriter, r *http.Request) { enrollAgent(w, r, pool) })
+		r.Post("/peripherals", func(w http.ResponseWriter, r *http.Request) { writePeripherals(w, r, pool) })
 		r.Post("/heartbeat", func(w http.ResponseWriter, r *http.Request) {
 			hash, ok := bearerDigest(r)
 			if !ok {
@@ -167,7 +169,6 @@ SELECT id::text,expires_at FROM entry`, digest[:], user.ID).Scan(&id, &expires)
 			reply(w, 200, map[string]string{"status": "accepted"})
 		})
 		r.Post("/inventory", func(w http.ResponseWriter, r *http.Request) { writeInventory(w, r, pool) })
-		r.Post("/peripherals", func(w http.ResponseWriter, r *http.Request) { writePeripherals(w, r, pool) })
 	})
 }
 
@@ -203,7 +204,7 @@ WHERE token_digest=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires
 		if err := tx.QueryRow(ctx, "INSERT INTO inventory_device DEFAULT VALUES RETURNING id::text").Scan(&device); err != nil {
 			return err
 		}
-		tag, err = tx.Exec(ctx, `INSERT INTO endpoint_agent(id,device_id,token_digest) VALUES ($1,$2,$3) ON CONFLICT (id) DO NOTHING`, id, device, digest[:])
+		tag, err = tx.Exec(ctx, `INSERT INTO endpoint_agent(id,device_id,token_digest) VALUES ($1,$2,$3) ON CONFLICT (organization_id,id) DO NOTHING`, id, device, digest[:])
 		if err != nil {
 			return err
 		}
@@ -286,14 +287,14 @@ VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, agent, run, canonical, digest[:]
 			}
 			return nil
 		}
-		if snap.PeripheralStatus != "" {
-			if err := applyPeripheralReport(ctx, tx, agent, inventory.PeripheralReport{RunID: snap.RunID, ScannedAt: snap.ScannedAt, Status: snap.PeripheralStatus, Devices: snap.Peripherals}); err != nil {
-				return err
-			}
-		}
 		if last == nil || !snap.ScannedAt.Before(*last) {
 			if _, err := tx.Exec(ctx, `UPDATE inventory_device SET hostname=$2,os_family=$3,architecture=$4 WHERE id=$1`, device, snap.Hostname, snap.OSFamily, snap.Architecture); err != nil {
 				return err
+			}
+			if snap.PeripheralStatus != "" {
+				if err := applyPeripheralReport(ctx, tx, agent, inventory.PeripheralReport{RunID: snap.RunID, ScannedAt: snap.ScannedAt, Status: snap.PeripheralStatus, Devices: snap.Peripherals}); err != nil {
+					return err
+				}
 			}
 			_, err = tx.Exec(ctx, "UPDATE endpoint_agent SET last_seen=now(),last_inventory_at=$2,version=$3 WHERE id=$1", agent, snap.ScannedAt, snap.AgentVersion)
 			return err
@@ -336,6 +337,66 @@ func agentsPage(w http.ResponseWriter, r *http.Request) (int, bool) {
 		return 0, false
 	}
 	return page, true
+}
+
+func listAgents(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, seeAssets, seeHardware bool) {
+	page, ok := agentsPage(w, r)
+	if !ok {
+		return
+	}
+	status := r.URL.Query().Get("status")
+	tag, validTag := tagFilter(r.URL.Query().Get("tag"))
+	if !validTag || (status != "" && status != "online" && status != "offline" && status != "revoked") {
+		fail(w, r, 400, "INVALID_FILTER", "Check the endpoint status or tag filter.")
+		return
+	}
+	if tag != "" && !seeAssets {
+		fail(w, r, 403, "ACCESS_DENIED", "Asset access is required to filter linked tags.")
+		return
+	}
+	rows, err := pool.Query(r.Context(), `SELECT a.id::text,d.id::text,d.hostname,d.os_family,d.architecture,a.version,a.last_seen,a.last_inventory_at,coalesce(d.asset_id::text,''),coalesce(asset.asset_number,''),
+coalesce(latest.os_name,''),coalesce(latest.serial,''),coalesce(asset.tags,'{}'::text[]),
+CASE WHEN a.revoked_at IS NOT NULL THEN 'revoked' WHEN a.last_seen>now()-interval '15 minutes' THEN 'online' ELSE 'offline' END
+FROM endpoint_agent a
+JOIN inventory_device d ON d.id=a.device_id LEFT JOIN asset ON asset.id=d.asset_id
+LEFT JOIN LATERAL (
+  SELECT payload->>'osName' AS os_name, payload->>'serial' AS serial
+  FROM inventory_snapshot WHERE $2::boolean AND agent_id=a.id
+  ORDER BY scanned_at DESC, received_at DESC, run_id DESC LIMIT 1
+) latest ON true
+WHERE ($3='' OR ($3='revoked' AND a.revoked_at IS NOT NULL)
+OR ($3='online' AND a.revoked_at IS NULL AND a.last_seen>now()-interval '15 minutes')
+OR ($3='offline' AND a.revoked_at IS NULL AND a.last_seen<=now()-interval '15 minutes'))
+AND ($4='' OR (asset.tags @> ARRAY[$4]::text[] AND asset.archived_at IS NULL AND (a.revoked_at IS NULL OR $3='revoked')))
+ORDER BY a.last_seen DESC,a.id LIMIT 51 OFFSET $1`, (page-1)*50, seeHardware, status, tag)
+	if err != nil {
+		agentUnavailable(w, r)
+		return
+	}
+	items, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (map[string]any, error) {
+		var id, device, host, family, arch, version, status, assetID, assetNumber, osName, serial string
+		var tags []string
+		var seen time.Time
+		var scanned *time.Time
+		err := row.Scan(&id, &device, &host, &family, &arch, &version, &seen, &scanned, &assetID, &assetNumber, &osName, &serial, &tags, &status)
+		if !seeAssets {
+			assetID, assetNumber = "", ""
+			tags = []string{}
+		}
+		return map[string]any{"id": id, "deviceId": device, "hostname": host, "osFamily": family, "osName": osName, "serial": serial, "architecture": arch, "version": version, "lastSeen": seen, "lastInventoryAt": scanned, "status": status, "tags": tags, "assetId": assetID, "assetNumber": assetNumber}, err
+	})
+	if err != nil {
+		agentUnavailable(w, r)
+		return
+	}
+	if items == nil {
+		items = []map[string]any{}
+	}
+	next := len(items) > 50 && page < 100000
+	if len(items) > 50 {
+		items = items[:50]
+	}
+	reply(w, 200, map[string]any{"items": items, "hasNext": next})
 }
 
 func readInventoryHistory(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, seeSoftware bool) {
@@ -391,7 +452,7 @@ func readInventory(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, p
 	if !ok {
 		return
 	}
-	query := `SELECT payload - 'software' - 'peripherals' - 'peripheralStatus' FROM inventory_snapshot WHERE agent_id=$1
+	query := `SELECT payload - 'software' FROM inventory_snapshot WHERE agent_id=$1
 ORDER BY scanned_at DESC, received_at DESC, run_id DESC LIMIT 1`
 	args := []any{id}
 	if part == "software" {

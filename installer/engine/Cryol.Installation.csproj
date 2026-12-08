@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Library</OutputType><TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <AssemblyName>Cryol.Installation</AssemblyName><Version>0.2.0</Version>
+  </PropertyGroup>
+  <ItemGroup><EmbeddedResource Include="release-public.pem" LogicalName="release-public.pem" /><Compile Remove="Program.cs" /></ItemGroup>
+</Project>

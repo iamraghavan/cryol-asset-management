@@ -7,3 +7,12 @@ Goose records migration versions in `goose_db_version` and takes a PostgreSQL se
 Update the runtime schema version in `internal/database/database.go` whenever a migration is added. To regenerate typed queries, install sqlc 1.31.0 from its official release and run `sqlc generate` from `apps/server`.
 
 For a separately provisioned runtime role, grant connection to the Cryol database, usage on the application schema and SELECT on `installation_info` and `goose_db_version`. Run the migration CLI only against an empty database dedicated to Cryol or a verified Cryol database. The current CLI relies on the operator to select and verify that database.
+
+## sqlc schema generation
+
+Catalog-driven migration 8 cannot be evaluated by sqlc's static schema analyzer.
+sqlc-schema.sql is generated from the column catalog of a fully migrated disposable PostgreSQL database,
+then sqlc 1.31.1 generates pgx query functions. It contains types and nullability, not production data.
+Do not hand-edit the snapshot or generated Go files. The platform generation workflow performs this export
+and emits reviewable generated source. Query source remains under queries/. Goose migrations remain the
+authoritative runtime schema, policies, constraints, triggers and functions.

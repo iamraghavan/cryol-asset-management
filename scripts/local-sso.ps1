@@ -68,6 +68,8 @@ if (!(Get-Listener 8180)) {
 }
 Wait-Ready 'http://127.0.0.1:8180/realms/cryol/.well-known/openid-configuration'
 if (!(Get-Listener 8080)) {
+    $runtimeDatabase=Join-Path $runtime 'runtime-database.private.json'
+    if(Test-Path -LiteralPath $runtimeDatabase){$env:CRYOL_DATABASE_URL=(Get-Content -LiteralPath $runtimeDatabase -Raw -Encoding UTF8 | ConvertFrom-Json).databaseUrl}
     Start-Process -FilePath (Join-Path $runtime 'cryol-server.exe') -WorkingDirectory $root -WindowStyle Hidden -RedirectStandardOutput (Join-Path $runtime 'cryol.log') -RedirectStandardError (Join-Path $runtime 'cryol-error.log') | Out-Null
 }
 Wait-Ready 'http://127.0.0.1:8080/api/v1/system/readiness'

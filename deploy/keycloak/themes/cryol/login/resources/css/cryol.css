@@ -1,0 +1,6 @@
+:root { --pf-v5-global--primary-color--100: #123e70; --pf-v5-global--primary-color--200: #102e55; }
+#kc-header-wrapper { font-weight: 600; letter-spacing: .02em; }
+#kc-header-wrapper::before { content: 'Cryol Asset Management'; display: block; font-size: 1.25rem; }
+.login-pf body { background: #eef2f6; }
+.card-pf { border-top-color: #123e70; border-radius: 12px; }
+@media(prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

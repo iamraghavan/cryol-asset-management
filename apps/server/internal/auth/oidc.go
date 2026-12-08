@@ -17,7 +17,7 @@ func LinkOIDC(ctx context.Context, pool *pgxpool.Pool, username, issuer, subject
 		if err := tx.QueryRow(ctx, "SELECT id::text FROM app_user WHERE username=$1 AND active", normalizeUsername(username)).Scan(&id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO oidc_identity (issuer,subject,user_id) VALUES ($1,$2,$3)", issuer, subject, id); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO sso_identity (issuer,subject,user_id) VALUES ($1,$2,$3)", issuer, subject, id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, "INSERT INTO audit_log (actor_id,event) VALUES ($1,'identity.oidc.linked')", id)
@@ -27,7 +27,7 @@ func LinkOIDC(ctx context.Context, pool *pgxpool.Pool, username, issuer, subject
 
 func LoginOIDC(ctx context.Context, pool *pgxpool.Pool, issuer, subject, previousToken string) (string, error) {
 	var id string
-	err := pool.QueryRow(ctx, `SELECT u.id::text FROM oidc_identity i JOIN app_user u ON u.id=i.user_id WHERE i.issuer=$1 AND i.subject=$2 AND u.active`, issuer, subject).Scan(&id)
+	err := pool.QueryRow(ctx, `SELECT u.id::text FROM sso_identity i JOIN app_user u ON u.id=i.user_id WHERE i.issuer=$1 AND i.subject=$2 AND u.active`, issuer, subject).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrCredentials
 	}

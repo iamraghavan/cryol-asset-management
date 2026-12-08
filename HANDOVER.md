@@ -1,6 +1,6 @@
 # Cryol Asset Management handover
 
-Use this file to set up Cryol after cloning it on another laptop and to brief Codex on that machine. Cryol is a self-hosted IT asset management application for one organization. It uses React/Vite, Go, PostgreSQL, and separately installed endpoint agents.
+Use this file to set up Cryol after cloning it on another laptop and to brief Codex on that machine. Cryol is a self-hosted IT asset management application with optional organization isolation in shared PostgreSQL. It uses React/Vite, Go, PostgreSQL, optional Redis/BullMQ background maintenance, and separately installed endpoint agents.
 
 ## 1. Clone or update
 
@@ -168,3 +168,27 @@ Expected response is `{"status":"ready"}`. For frontend hot reload, keep Go runn
 | `installer/windows/agent` | Windows endpoint setup and recovery installer |
 
 See [implementation status](docs/development/implementation-status.md) for delivered and pending modules. The Windows agent setup is separate from setting up the Cryol server.
+
+## Dashboard and business workflow upgrade
+
+The responsive dashboard, classification and enrollment policy require migration 6;
+the people, ownership, lifecycle, licenses and role workflows require migration 7.
+Back up and verify the existing database before migration, rebuild the frontend,
+and restart the Go server. The Windows local setup launcher performs its existing
+backup and migration steps on rerun. See [capability coverage](docs/development/capabilities.md)
+for delivered functionality, access roles, deployment limits and offline operation.
+
+## Organization, SSO and maintenance upgrade
+
+Back up and verify an existing database before migrating to schema 12. The migration preserves existing
+records as the default organization. Runtime database roles must be NOSUPERUSER NOBYPASSRLS
+NOCREATEDB NOCREATEROLE. Provision separate migration/runtime credentials for production.
+
+Read [organization platform](docs/development/organization-platform.md) for organization creation,
+private registry configuration, generic OIDC and tenant-specific endpoint bundles.
+Read [maintenance operations](docs/operations/maintenance.md) for work orders, qualifications, spares,
+condition readings and the BullMQ worker. Redis is optional for core inventory but automatic maintenance
+dispatch requires Redis and the worker. Docker Compose includes these services; configure both random
+PostgreSQL and Redis secrets from .env.docker.example. Native Redis/worker operation is explicit.
+Read [control readiness](docs/security/control-readiness.md) for implemented security controls and
+operator-owned responsibilities. Cryol does not claim ISO certification or a SOC attestation.

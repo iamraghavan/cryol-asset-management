@@ -2,10 +2,12 @@ package app
 
 import (
 	"context"
-	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,140 +15,176 @@ import (
 	"testing"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/cryol/cryol-asset-management/apps/server/internal/auth"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-jose/go-jose/v4"
-	"golang.org/x/oauth2"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestSSOOnlyRejectsPasswordLogin(t *testing.T) {
-	r := chi.NewRouter()
-	MountIdentity(r, nil, &SSO{})
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("POST", "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"any-password"}`)))
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "LOCAL_LOGIN_DISABLED") {
-		t.Fatalf("password login must be disabled with SSO: %d %s", w.Code, w.Body.String())
-	}
-}
-
-func TestSSODisabledAndConfiguration(t *testing.T) {
-	for _, key := range []string{"CRYOL_OIDC_ISSUER", "CRYOL_OIDC_CLIENT_ID", "CRYOL_OIDC_CLIENT_SECRET", "CRYOL_OIDC_REDIRECT_URL"} {
-		t.Setenv(key, "")
-	}
-	s, err := NewSSO(context.Background())
-	if s != nil || err != nil {
-		t.Fatal("SSO should be optional", err)
-	}
-	r := chi.NewRouter()
-	s.Mount(r, nil)
-	w := httptest.NewRecorder()
-	r.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/auth/config", nil))
-	if w.Code != 200 || !strings.Contains(w.Body.String(), `"ssoEnabled":false`) {
-		t.Fatal(w.Body.String())
-	}
-	t.Setenv("CRYOL_OIDC_ISSUER", "http://keycloak.example/realms/cryol")
-	t.Setenv("CRYOL_OIDC_CLIENT_ID", "cryol")
-	t.Setenv("CRYOL_OIDC_REDIRECT_URL", "https://cryol.example/api/v1/auth/sso/callback")
-	if _, err := NewSSO(context.Background()); err == nil {
-		t.Fatal("insecure remote issuer accepted")
-	}
-}
-
-func TestSSORejectsInvalidCallbacks(t *testing.T) {
+func testOrganizationOIDC(t *testing.T, a, b *pgxpool.Pool) {
+	t.Helper()
+	ctx := context.Background()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, nil)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: key}, (&jose.SignerOptions{}).WithType("JWT").WithHeader("kid", "test"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var claims map[string]any
-	var expectedVerifier string
-	tokenServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if err := r.ParseForm(); err != nil {
-			t.Error(err)
-		}
-		if r.Form.Get("code_verifier") != expectedVerifier {
-			t.Error("missing PKCE verifier")
-		}
-		payload, _ := json.Marshal(claims)
-		signed, err := signer.Sign(payload)
-		if err != nil {
-			t.Error(err)
-			w.WriteHeader(500)
-			return
-		}
-		raw, _ := signed.CompactSerialize()
+	nonce, challenge, mode := "", "", "valid"
+	var issuer *httptest.Server
+	issuer = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "unused", "token_type": "Bearer", "id_token": raw})
-	}))
-	defer tokenServer.Close()
-	for _, test := range []string{"missing-cookie", "wrong-state", "expired-state", "cancelled", "wrong-nonce", "wrong-audience", "wrong-issuer", "expired-token", "bad-signature"} {
-		t.Run(test, func(t *testing.T) {
-			s := &SSO{issuer: "https://issuer.test", client: tokenServer.Client(),
-				oauth:    oauth2.Config{ClientID: "cryol", RedirectURL: "https://cryol.test/api/v1/auth/sso/callback", Endpoint: oauth2.Endpoint{AuthURL: "https://issuer.test/auth", TokenURL: tokenServer.URL, AuthStyle: oauth2.AuthStyleInParams}},
-				verifier: oidc.NewVerifier("https://issuer.test", &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&key.PublicKey}}, &oidc.Config{ClientID: "cryol"}),
-				attempts: make(map[string]oidcAttempt),
+		switch r.URL.Path {
+		case "/.well-known/openid-configuration":
+			_ = json.NewEncoder(w).Encode(map[string]any{"issuer": issuer.URL, "authorization_endpoint": issuer.URL + "/authorize", "token_endpoint": issuer.URL + "/token", "jwks_uri": issuer.URL + "/keys", "id_token_signing_alg_values_supported": []string{"RS256"}})
+		case "/keys":
+			_ = json.NewEncoder(w).Encode(jose.JSONWebKeySet{Keys: []jose.JSONWebKey{{Key: &key.PublicKey, KeyID: "test", Algorithm: "RS256", Use: "sig"}}})
+		case "/token":
+			_ = r.ParseForm()
+			sum := sha256.Sum256([]byte(r.Form.Get("code_verifier")))
+			if base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
+				t.Error("token exchange missing correct PKCE verifier")
+				http.Error(w, "bad verifier", 400)
+				return
 			}
-			w := httptest.NewRecorder()
-			s.login(w, httptest.NewRequest("GET", "https://cryol.test/api/v1/auth/sso/login", nil))
-			location, _ := url.Parse(w.Header().Get("Location"))
-			state := location.Query().Get("state")
-			attempt, ok := s.attempts[state]
-			if !ok || location.Query().Get("nonce") != attempt.nonce || location.Query().Get("code_challenge") == "" || location.Query().Get("code_challenge_method") != "S256" {
-				t.Fatal("missing state, nonce, or PKCE")
-			}
-			cookie := w.Result().Cookies()[0]
-			if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode {
-				t.Fatal("incorrect correlation cookie flags")
-			}
-			expectedVerifier = attempt.verifier
-			claims = map[string]any{"iss": s.issuer, "sub": "subject", "aud": "cryol", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": attempt.nonce}
-			want := 401
-			switch test {
-			case "missing-cookie":
-				want = 400
-			case "wrong-state":
-				cookie.Value = "different"
-				want = 400
-			case "expired-state":
-				attempt.expires = time.Now().Add(-time.Second)
-				s.attempts[state] = attempt
-				want = 400
-			case "wrong-nonce":
+			claims := map[string]any{"iss": issuer.URL, "sub": "approved-subject", "aud": "cryol-test", "exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": nonce}
+			switch mode {
+			case "audience":
+				claims["aud"] = "another-client"
+			case "nonce":
 				claims["nonce"] = "wrong"
-			case "wrong-audience":
-				claims["aud"] = "another-app"
-			case "wrong-issuer":
-				claims["iss"] = "https://other.test"
-			case "expired-token":
+			case "expired":
 				claims["exp"] = time.Now().Add(-time.Hour).Unix()
-			case "bad-signature":
-				other, _ := rsa.GenerateKey(rand.Reader, 2048)
-				s.verifier = oidc.NewVerifier(s.issuer, &oidc.StaticKeySet{PublicKeys: []crypto.PublicKey{&other.PublicKey}}, &oidc.Config{ClientID: "cryol"})
+			case "unlinked":
+				claims["sub"] = "unapproved-subject"
+			case "issuer":
+				claims["iss"] = "https://other.invalid"
 			}
-			path := "https://cryol.test/api/v1/auth/sso/callback?code=code&state=" + url.QueryEscape(state)
-			if test == "cancelled" {
-				path += "&error=access_denied"
+			data, _ := json.Marshal(claims)
+			signed, err := signer.Sign(data)
+			if err != nil {
+				t.Error(err)
+				return
 			}
-			request := httptest.NewRequest("GET", path, nil)
-			if test != "missing-cookie" {
-				request.AddCookie(cookie)
+			raw, err := signed.CompactSerialize()
+			if err != nil {
+				t.Error(err)
+				return
 			}
-			result := httptest.NewRecorder()
-			s.callback(result, request, nil)
-			if result.Code != want {
-				t.Fatalf("got %d, want %d: %s", result.Code, want, result.Body.String())
+			if mode == "signature" {
+				pieces := strings.Split(raw, ".")
+				pieces[2] = strings.Repeat("A", len(pieces[2]))
+				raw = strings.Join(pieces, ".")
 			}
-			// Every callback with a matching cookie consumes its state, including failed exchanges.
-			if test != "missing-cookie" && test != "wrong-state" {
-				replay := httptest.NewRecorder()
-				s.callback(replay, request, nil)
-				if replay.Code != 400 {
-					t.Fatal("callback replay accepted")
-				}
-			}
-		})
+			_ = json.NewEncoder(w).Encode(map[string]any{"access_token": "provider-token-not-stored", "token_type": "Bearer", "id_token": raw})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer issuer.Close()
+	var userID string
+	if err := a.QueryRow(ctx, "SELECT id::text FROM app_user LIMIT 1").Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Exec(ctx, "INSERT INTO sso_identity(user_id,issuer,subject) VALUES($1,$2,'approved-subject')", userID, issuer.URL); err != nil {
+		t.Fatal(err)
+	}
+	settings := OIDCSettings{Issuer: issuer.URL, ClientID: "cryol-test", Origin: "http://127.0.0.1:8080"}
+	if err := settings.validate(); err != nil {
+		t.Fatal(err)
+	}
+	router := chi.NewRouter()
+	MountOIDC(router, a, "default", &settings)
+	start := func() (string, *http.Cookie) {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1:8080/api/v1/auth/oidc/start", nil))
+		if w.Code != 302 {
+			t.Fatalf("start: %d %s", w.Code, w.Body)
+		}
+		location, err := url.Parse(w.Header().Get("Location"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		query := location.Query()
+		nonce = query.Get("nonce")
+		challenge = query.Get("code_challenge")
+		if nonce == "" || challenge == "" || query.Get("code_challenge_method") != "S256" || query.Get("redirect_uri") != "http://127.0.0.1:8080/api/v1/auth/oidc/callback" {
+			t.Fatalf("unsafe authorization request: %s", location)
+		}
+		cookie := w.Result().Cookies()[0]
+		if !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode {
+			t.Fatal("unsafe OIDC cookie")
+		}
+		return query.Get("state"), cookie
+	}
+	callback := func(state string, cookie *http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest("GET", "http://127.0.0.1:8080/api/v1/auth/oidc/callback?code=test&state="+url.QueryEscape(state), nil)
+		if cookie != nil {
+			req.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		return w
+	}
+	for _, rejection := range []string{"audience", "nonce", "expired", "unlinked", "issuer", "signature"} {
+		mode = rejection
+		state, cookie := start()
+		if w := callback(state, cookie); w.Code != 401 {
+			t.Fatalf("%s token accepted: %d %s", mode, w.Code, w.Body)
+		}
+	}
+	mode = "valid"
+	state, cookie := start()
+	if w := callback(state, nil); w.Code != 401 {
+		t.Fatal("callback accepted without matching browser cookie")
+	}
+	if w := callback(oidcRandom(), cookie); w.Code != 401 {
+		t.Fatal("callback accepted mismatched state")
+	}
+	result := callback(state, cookie)
+	if result.Code != 303 || result.Header().Get("Location") != "/console/dashboard?organization=default" {
+		t.Fatalf("valid SSO failed: %d %s", result.Code, result.Body)
+	}
+	var session string
+	for _, cookie := range result.Result().Cookies() {
+		if cookie.Name == sessionCookie {
+			session = cookie.Value
+		}
+	}
+	if _, err := auth.Current(ctx, a, session); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.Current(ctx, b, session); !errors.Is(err, auth.ErrCredentials) {
+		t.Fatalf("SSO session crossed organization: %v", err)
+	}
+	if _, err := auth.LoginSSO(ctx, b, issuer.URL, "approved-subject", ""); !errors.Is(err, auth.ErrCredentials) {
+		t.Fatalf("SSO binding crossed organization: %v", err)
+	}
+	if w := callback(state, cookie); w.Code != 401 {
+		t.Fatal("SSO callback replay accepted")
+	}
+	if _, err := a.Exec(ctx, "UPDATE app_user SET active=false WHERE id=$1", userID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := auth.LoginSSO(ctx, a, issuer.URL, "approved-subject", ""); !errors.Is(err, auth.ErrCredentials) {
+		t.Fatal("disabled SSO account accepted")
+	}
+	if _, err := a.Exec(ctx, "UPDATE app_user SET active=true WHERE id=$1", userID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOIDCConfiguration(t *testing.T) {
+	for _, settings := range []OIDCSettings{
+		{Issuer: "http://idp.example.test", ClientID: "client", Origin: "https://cryol.test"},
+		{Issuer: "https://idp.example.test", ClientID: "client", Origin: "http://cryol.test"},
+		{Issuer: "https://idp.example.test", ClientID: "client", Origin: "https://cryol.test/path"},
+		{Issuer: "https://idp.example.test", ClientID: "client", Origin: "https://cryol.test", ClientSecretEnvironment: "CRYOL_TEST_SECRET_MISSING"},
+	} {
+		if err := settings.validate(); err == nil {
+			t.Fatalf("unsafe OIDC config accepted: %+v", settings)
+		}
 	}
 }

@@ -46,6 +46,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 		MountIdentity(r, pool)
 		MountAssets(r, pool)
 		MountAgents(r, pool)
+		MountOperations(r, pool)
 	})
 	var cookie *http.Cookie
 	call := func(method, path, payload, origin string, want int) *httptest.ResponseRecorder {
@@ -83,7 +84,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 		t.Fatal("saved profile is missing")
 	}
 	var asset assetRecord
-	created := call("POST", "/assets", `{"name":"Test laptop","serial":"TEST-01","manufacturer":"Example","purchaseDate":"2025-05-08"}`, "", 201)
+	created := call("POST", "/assets", `{"name":"Test laptop","serial":"TEST-01","manufacturer":"Example","purchaseDate":"2025-05-08","tags":["Finance","site:Chennai"]}`, "", 201)
 	if err := json.Unmarshal(created.Body.Bytes(), &asset); err != nil || asset.Number != "IT-000001" || asset.ID == "" {
 		t.Fatalf("asset not created: %s", created.Body)
 	}
@@ -105,6 +106,8 @@ func TestIdentityAndOrganization(t *testing.T) {
 	if result := call("GET", path, "", "", 200); !strings.Contains(result.Body.String(), "asset.restored") {
 		t.Fatalf("asset history missing: %s", result.Body)
 	}
+	testDashboardFeatures(t, call)
+	testBusinessOperations(t, handler, call, cookie)
 	if _, err := pool.Exec(ctx, "DELETE FROM role_permission WHERE permission_code='assets.update'"); err != nil {
 		t.Fatal(err)
 	}
@@ -121,6 +124,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	call("PUT", "/organization/profile", profile, "", 403)
+	call("PUT", "/administration/enrollment-policy", `{"enrollmentTokenHours":6}`, "", 403)
 	if _, err := pool.Exec(ctx, "UPDATE user_session SET expires_at=now()"); err != nil {
 		t.Fatal(err)
 	}
@@ -131,6 +135,10 @@ func TestIdentityAndOrganization(t *testing.T) {
 	var events int
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE event='organization.profile.updated'").Scan(&events); err != nil || events != 1 {
 		t.Fatalf("expected one audited update, got %d (%v)", events, err)
+	}
+	var beforeRecoveryUsers int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM app_user").Scan(&beforeRecoveryUsers); err != nil {
+		t.Fatal(err)
 	}
 	// Recovery must work after bootstrap without discarding application data.
 	newPassword := "new recovery test passphrase"
@@ -173,7 +181,7 @@ func TestIdentityAndOrganization(t *testing.T) {
 		t.Fatalf("recovered account is not an administrator: %+v (%v)", adminUser, err)
 	}
 	var userCount, recoveryEvents int
-	if err := pool.QueryRow(ctx, "SELECT count(*) FROM app_user").Scan(&userCount); err != nil || userCount != 2 {
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM app_user").Scan(&userCount); err != nil || userCount != beforeRecoveryUsers+1 {
 		t.Fatalf("existing accounts were not preserved: %d (%v)", userCount, err)
 	}
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM audit_log WHERE event='administrator.recovered'").Scan(&recoveryEvents); err != nil || recoveryEvents != 2 {
@@ -251,7 +259,45 @@ func testAgentInventory(t *testing.T, handler http.Handler, console func(string,
 	if !strings.Contains(software, "Cryol test package") {
 		t.Fatalf("last complete software missing: %s", software)
 	}
+	snapshot.RunID = inventory.NewID()
+	snapshot.ScannedAt = time.Now().UTC()
+	snapshot.MemoryBytes = 16 << 30
+	snapshot.Volumes = []inventory.Volume{{Mount: "/", CapacityBytes: 1000, FreeBytes: 800}}
+	snapshot.SoftwareStatus = "complete"
+	snapshot.Software = []inventory.Software{{ID: "cryol-test", Name: "Cryol test package", Version: "2.0", Source: "dpkg"}, {ID: "other", Name: "Another package", Version: "1.0", Source: "dpkg"}}
+	snapshot.Network = []inventory.Adapter{{Name: "Ethernet", MAC: "00:11:22:33:44:55", Up: true, Addresses: []string{"192.0.2.1/24", "198.51.100.1/24"}}}
+	send(true, "inventory", agent.Credential, snapshot, 200)
+	if result := console("GET", "/reports/changes", "", "", 200); !strings.Contains(result.Body.String(), `"hardwareChanged":true`) || !strings.Contains(result.Body.String(), `"softwareChanged":true`) {
+		t.Fatalf("inventory changes were not detected: %s", result.Body)
+	}
+	snapshot.RunID = inventory.NewID()
+	snapshot.ScannedAt = time.Now().UTC()
+	snapshot.Volumes[0].FreeBytes = 700
+	snapshot.Software[0], snapshot.Software[1] = snapshot.Software[1], snapshot.Software[0]
+	snapshot.Network[0].Addresses[0], snapshot.Network[0].Addresses[1] = snapshot.Network[0].Addresses[1], snapshot.Network[0].Addresses[0]
+	send(true, "inventory", agent.Credential, snapshot, 200)
+	var changes struct{ Items []json.RawMessage }
+	if err := json.Unmarshal(console("GET", "/reports/changes", "", "", 200).Body.Bytes(), &changes); err != nil || len(changes.Items) != 1 {
+		t.Fatalf("free-space fluctuation produced a component change: %s (%v)", changes.Items, err)
+	}
+	if result := console("GET", "/reports/software?q=Cryol", "", "", 200); !strings.Contains(result.Body.String(), "2.0") {
+		t.Fatal("software report did not include the latest complete scan")
+	}
+	if result := console("GET", "/reports/hardware", "", "", 200); !strings.Contains(result.Body.String(), "17179869184") {
+		t.Fatal("hardware report is missing physical memory")
+	}
 	console("PUT", "/agents/"+id+"/asset", `{"assetId":"`+assetID+`"}`, "", 200)
+	var summary struct{ Total, Online, Offline, Revoked int }
+	if err := json.Unmarshal(console("GET", "/agents/summary", "", "", 200).Body.Bytes(), &summary); err != nil || summary.Total != 1 || summary.Online != 1 {
+		t.Fatalf("incorrect endpoint totals: %+v (%v)", summary, err)
+	}
+	if result := console("GET", "/agents?tag=finance&status=online", "", "", 200); !strings.Contains(result.Body.String(), id) {
+		t.Fatal("linked endpoint classification filter failed")
+	}
+	if result := console("GET", "/dashboard/summary", "", "", 200); !strings.Contains(result.Body.String(), `"endpointCount":1`) {
+		t.Fatalf("tag endpoint count missing: %s", result.Body)
+	}
+	console("GET", "/agents?status=invalid", "", "", 400)
 	var list struct {
 		Items []struct {
 			ID, DeviceID, Hostname, OSName, Serial, Status, AssetID string
@@ -266,7 +312,21 @@ func testAgentInventory(t *testing.T, handler http.Handler, console func(string,
 		t.Fatalf("unexpected agent table row: %+v", item)
 	}
 	console("PUT", "/agents/"+id+"/asset", `{"assetId":null}`, "", 200)
+	if result := console("GET", "/agents?tag=finance", "", "", 200); strings.Contains(result.Body.String(), id) {
+		t.Fatal("unlinked endpoint retained an asset classification")
+	}
+	console("PUT", "/agents/"+id+"/asset", `{"assetId":"`+assetID+`"}`, "", 200)
 	console("POST", "/agents/"+id+"/revoke", "", "", 200)
+	if result := console("GET", "/agents?tag=finance", "", "", 200); strings.Contains(result.Body.String(), id) {
+		t.Fatal("tag classification included a revoked agent")
+	}
+	if result := console("GET", "/agents?tag=finance&status=revoked", "", "", 200); !strings.Contains(result.Body.String(), id) {
+		t.Fatal("explicit revoked classification filter did not find the agent")
+	}
+	var revokedSummary struct{ Total, Online, Offline, Revoked int }
+	if err := json.Unmarshal(console("GET", "/agents/summary", "", "", 200).Body.Bytes(), &revokedSummary); err != nil || revokedSummary.Revoked != 1 || revokedSummary.Online != 0 {
+		t.Fatalf("revoked endpoint counted online: %+v (%v)", revokedSummary, err)
+	}
 	send(true, "heartbeat", agent.Credential, nil, 401)
 	send(true, "inventory", agent.Credential, snapshot, 401)
 }

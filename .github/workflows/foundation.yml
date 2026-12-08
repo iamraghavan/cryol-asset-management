@@ -8,6 +8,10 @@ jobs:
   backend:
     runs-on: ubuntu-latest
     services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 2s --health-retries 10
       postgres:
         image: postgres:17
         env:
@@ -26,7 +30,13 @@ jobs:
         working-directory: apps/server
     env:
       CRYOL_TEST_DATABASE_URL: postgres://cryol_test:ci-only@127.0.0.1:5432/cryol_test?sslmode=disable
+      CRYOL_CACHE_TEST_REDIS_URL: redis://127.0.0.1:6379/9
+      CRYOL_UPGRADE_TEST_DATABASE_URL: postgres://cryol_tenant:tenant-ci-only@127.0.0.1:5432/cryol_upgrade?sslmode=disable
+      CRYOL_TENANCY_TEST_DATABASE_URL: postgres://cryol_tenant:tenant-ci-only@127.0.0.1:5432/cryol_tenancy?sslmode=disable
       CRYOL_IDENTITY_TEST_DATABASE_URL: postgres://cryol_test:ci-only@127.0.0.1:5432/cryol_identity?sslmode=disable
+      CRYOL_PERIPHERAL_UPGRADE_TEST_DATABASE_URL: postgres://cryol_tenant:tenant-ci-only@127.0.0.1:5432/cryol_peripheral_upgrade?sslmode=disable
+      CRYOL_OPERATIONS_TEST_DATABASE_URL: postgres://cryol_tenant:tenant-ci-only@127.0.0.1:5432/cryol_custody?sslmode=disable
+      CRYOL_CONTEXT_TEST_DATABASE_URL: postgres://cryol_tenant:tenant-ci-only@127.0.0.1:5432/cryol_context?sslmode=disable
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -34,8 +44,47 @@ jobs:
           go-version-file: apps/server/go.mod
           cache-dependency-path: apps/server/go.sum
       - run: docker exec "${{ job.services.postgres.id }}" createdb -U cryol_test cryol_identity
+      - name: Prepare restricted tenant database
+        run: |
+          docker exec "${{ job.services.postgres.id }}" psql -U cryol_test -d postgres -c "CREATE ROLE cryol_tenant LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD 'tenant-ci-only'"
+          docker exec "${{ job.services.postgres.id }}" createdb -U cryol_test -O cryol_tenant cryol_tenancy
+          docker exec "${{ job.services.postgres.id }}" createdb -U cryol_test -O cryol_tenant cryol_upgrade
+          docker exec "${{ job.services.postgres.id }}" createdb -U cryol_test -O cryol_tenant cryol_peripheral_upgrade
+          docker exec "${{ job.services.postgres.id }}" createdb -U cryol_test -O cryol_tenant cryol_custody
+          docker exec "${{ job.services.postgres.id }}" createdb -U cryol_test -O cryol_tenant cryol_context
+      - name: Check Go formatting
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, subprocess, sys
+          changed = False
+          for path in sorted(pathlib.Path('.').rglob('*.go')):
+              current = path.read_text()
+              formatted = subprocess.check_output(['gofmt', str(path)], text=True)
+              if current != formatted:
+                  changed = True
+                  for index in range(0, len(formatted), 3000):
+                      print('CRYOL_FORMATTED_FILE ' + json.dumps({'path': 'apps/server/' + path.as_posix(), 'part': index // 3000, 'content': formatted[index:index + 3000]}))
+          if changed:
+              sys.exit('Go formatting differs. Run gofmt on the listed files.')
+          PY
       - run: go vet ./...
+        if: ${{ !cancelled() }}
       - run: go test -count=1 ./...
+        if: ${{ !cancelled() }}
+      - uses: actions/setup-node@v6
+        if: ${{ !cancelled() }}
+        with:
+          node-version: '22'
+      - run: corepack pnpm install --frozen-lockfile
+        if: ${{ !cancelled() }}
+        working-directory: .
+      - run: corepack pnpm --filter @cryol/worker test
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        working-directory: .
+        env:
+          CRYOL_WORKER_TEST_DATABASE_URL: postgres://cryol_tenant:tenant-ci-only@127.0.0.1:5432/cryol_tenancy?sslmode=disable
+          CRYOL_WORKER_TEST_REDIS_URL: redis://127.0.0.1:6379/9
       - run: GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build ./...
       - run: GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...
 
@@ -57,7 +106,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Start Cryol on Docker Compose
         run: |
-          printf 'CRYOL_POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
+          printf 'CRYOL_POSTGRES_PASSWORD=%s\nCRYOL_REDIS_PASSWORD=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env
           docker compose build
           docker compose run --rm app cryol-dev-certificate
           docker compose run --rm app cryol-cli migrate
@@ -68,3 +117,20 @@ jobs:
       - name: Stop test services
         if: always()
         run: docker compose down
+
+
+  responsive-dashboard:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - run: corepack pnpm install --frozen-lockfile
+      - run: corepack pnpm --filter @cryol/web exec playwright install --with-deps chromium
+      - run: corepack pnpm --filter @cryol/web exec playwright test --config playwright.dashboard.config.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: responsive-dashboard-screenshots
+          path: apps/web/test-results/

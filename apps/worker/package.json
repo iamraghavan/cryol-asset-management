@@ -1,0 +1,16 @@
+{
+  "name": "@cryol/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "amqplib": "2.4.3",
+    "bullmq": "6.7.10",
+    "ioredis": "6.1.0",
+    "pg": "8.16.3",
+    "zod": "4.3.6"
+  }
+}

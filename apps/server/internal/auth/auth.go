@@ -75,7 +75,7 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, username string, passwor
 		if err := tx.QueryRow(ctx, "INSERT INTO app_user (username, password_salt, password_digest) VALUES ($1,$2,$3) RETURNING id::text", username, salt, digest).Scan(&id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO user_role VALUES ($1,'system-administrator')", id); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO user_role(user_id,role_code) VALUES ($1,'system-administrator')", id); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, "INSERT INTO audit_log (actor_id, event) VALUES ($1,'administrator.bootstrapped')", id)
@@ -113,7 +113,7 @@ func startSession(ctx context.Context, pool *pgxpool.Pool, id, previousToken str
 		if _, err := tx.Exec(ctx, "DELETE FROM user_session WHERE expires_at <= now()"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, "INSERT INTO user_session VALUES ($1,$2,$3)", hash[:], id, time.Now().Add(SessionLifetime)); err != nil {
+		if _, err := tx.Exec(ctx, "INSERT INTO user_session(token_digest,user_id,expires_at) VALUES ($1,$2,$3)", hash[:], id, time.Now().Add(SessionLifetime)); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, "INSERT INTO audit_log (actor_id, event) VALUES ($1,'session.started')", id)

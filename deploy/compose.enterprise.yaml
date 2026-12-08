@@ -1,0 +1,163 @@
+services:
+  postgres:
+    image: ${CRYOL_POSTGRES_IMAGE:-postgres:18-alpine}
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: cryol_admin
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?required}
+      POSTGRES_DB: cryol
+      PGDATA: /var/lib/postgresql/data/pgdata
+      CRYOL_MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?required}
+      CRYOL_RUNTIME_PASSWORD: ${RUNTIME_PASSWORD:?required}
+      CRYOL_KEYCLOAK_PASSWORD: ${KEYCLOAK_PASSWORD:?required}
+    volumes:
+      - ./postgres:/var/lib/postgresql/data
+      - ./configuration/init-roles.sh:/docker-entrypoint-initdb.d/10-cryol.sh:ro
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U cryol_admin -d cryol']
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  migrate:
+    image: ${CRYOL_APP_IMAGE:?signed release application image required}
+    command: [cryol-cli, migrate]
+    restart: 'no'
+    environment:
+      CRYOL_DATABASE_URL: postgres://cryol_migrator:${MIGRATION_PASSWORD}@postgres:5432/cryol?sslmode=disable
+    depends_on:
+      postgres: {condition: service_healthy}
+  valkey:
+    image: ${CRYOL_VALKEY_IMAGE:-valkey/valkey:8-alpine}
+    restart: unless-stopped
+    command: [valkey-server, --maxmemory, 512mb, --maxmemory-policy, allkeys-lru, --requirepass, '${CACHE_PASSWORD}']
+    environment:
+      VALKEYCLI_AUTH: ${CACHE_PASSWORD}
+    volumes: ['./valkey:/data']
+    healthcheck:
+      test: [CMD, valkey-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  rabbitmq:
+    image: ${CRYOL_RABBITMQ_IMAGE:-rabbitmq:4-management-alpine}
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: cryol
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD}
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+      - ./configuration/rabbitmq.conf:/etc/rabbitmq/rabbitmq.conf:ro
+      - ./tls/ca.pem:/tls/ca.pem:ro
+      - ./tls/rabbitmq.pem:/tls/server.pem:ro
+      - ./tls/rabbitmq-key.pem:/tls/server-key.pem:ro
+    healthcheck:
+      test: [CMD, rabbitmq-diagnostics, -q, ping]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  opensearch:
+    image: ${CRYOL_OPENSEARCH_IMAGE:-opensearchproject/opensearch:3}
+    restart: unless-stopped
+    environment:
+      discovery.type: single-node
+      OPENSEARCH_JAVA_OPTS: -Xms1g -Xmx1g
+      DISABLE_INSTALL_DEMO_CONFIG: 'true'
+      plugins.security.allow_default_init_securityindex: 'true'
+      plugins.security.ssl.http.enabled: 'true'
+      plugins.security.ssl.http.pemcert_filepath: tls/server.pem
+      plugins.security.ssl.http.pemkey_filepath: tls/server-key.pem
+      plugins.security.ssl.http.pemtrustedcas_filepath: tls/ca.pem
+      plugins.security.ssl.transport.pemcert_filepath: tls/server.pem
+      plugins.security.ssl.transport.pemkey_filepath: tls/server-key.pem
+      plugins.security.ssl.transport.pemtrustedcas_filepath: tls/ca.pem
+      plugins.security.nodes_dn: 'CN=Cryol Search'
+      plugins.security.authcz.admin_dn: 'CN=Cryol Search Admin'
+      node.store.allow_mmap: 'false'
+    volumes:
+      - opensearch-data:/usr/share/opensearch/data
+      - ./configuration/opensearch-security:/usr/share/opensearch/config/opensearch-security:ro
+      - ./tls/ca.pem:/usr/share/opensearch/config/tls/ca.pem:ro
+      - ./tls/opensearch.pem:/usr/share/opensearch/config/tls/server.pem:ro
+      - ./tls/opensearch-key.pem:/usr/share/opensearch/config/tls/server-key.pem:ro
+    healthcheck:
+      test: [CMD-SHELL, 'curl --silent --fail --cacert config/tls/ca.pem -u "cryol-search:$$SEARCH_PASSWORD" https://localhost:9200/_cluster/health >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    env_file: [./search-health.env]
+  keycloak:
+    image: ${CRYOL_KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.2}
+    restart: unless-stopped
+    command: [start, --import-realm]
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: cryol_keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_PASSWORD}
+      KC_HTTP_ENABLED: 'true'
+      KC_HTTP_RELATIVE_PATH: /identity
+      KC_HOSTNAME: ${PUBLIC_URL}/identity
+      KC_PROXY_HEADERS: xforwarded
+      KC_BOOTSTRAP_ADMIN_USERNAME: cryol-operator
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD}
+    volumes:
+      - ./configuration/realm.json:/opt/keycloak/data/import/cryol-realm.json:ro
+      - ./configuration/themes:/opt/keycloak/themes:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+  app:
+    image: ${CRYOL_APP_IMAGE:?required}
+    restart: unless-stopped
+    environment:
+      CRYOL_DATABASE_URL: postgres://cryol:${RUNTIME_PASSWORD}@postgres:5432/cryol?sslmode=disable
+      CRYOL_REDIS_URL: redis://:${CACHE_PASSWORD}@valkey:6379/0
+      CRYOL_HTTP_ADDR: 0.0.0.0:8443
+      CRYOL_WEB_DIR: /opt/cryol/web
+      CRYOL_TLS_CERT: /var/lib/cryol/tls/server.pem
+      CRYOL_TLS_KEY: /var/lib/cryol/tls/server-key.pem
+      CRYOL_OIDC_ISSUER: ${PUBLIC_URL}/identity/realms/cryol
+      CRYOL_OIDC_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:-cryol}
+      CRYOL_OIDC_REDIRECT_URL: ${PUBLIC_URL}/api/v1/auth/oidc/callback
+      CRYOL_OIDC_BACKCHANNEL_ADDRESS: nginx:443
+      CRYOL_OPENSEARCH_URL: https://opensearch:9200
+      CRYOL_OPENSEARCH_USER: cryol-search
+      CRYOL_OPENSEARCH_PASSWORD: ${SEARCH_PASSWORD}
+      SSL_CERT_FILE: /var/lib/cryol/tls/ca.pem
+    volumes:
+      - ./tls/ca.pem:/var/lib/cryol/tls/ca.pem:ro
+      - ./tls/app.pem:/var/lib/cryol/tls/server.pem:ro
+      - ./tls/app-key.pem:/var/lib/cryol/tls/server-key.pem:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+    extra_hosts:
+      - '${PUBLIC_HOST}:host-gateway'
+  worker:
+    image: ${CRYOL_WORKER_IMAGE:?required}
+    restart: unless-stopped
+    environment:
+      CRYOL_DATABASE_URL: postgres://cryol:${RUNTIME_PASSWORD}@postgres:5432/cryol?sslmode=disable
+      CRYOL_RABBITMQ_URL: amqps://cryol:${RABBIT_PASSWORD}@rabbitmq:5671
+      CRYOL_OPENSEARCH_URL: https://opensearch:9200
+      CRYOL_OPENSEARCH_USER: cryol-search
+      CRYOL_OPENSEARCH_PASSWORD: ${SEARCH_PASSWORD}
+      NODE_EXTRA_CA_CERTS: /var/lib/cryol/tls/ca.pem
+    volumes:
+      - ./tls/ca.pem:/var/lib/cryol/tls/ca.pem:ro
+    depends_on:
+      rabbitmq: {condition: service_healthy}
+      opensearch: {condition: service_healthy}
+  nginx:
+    image: ${CRYOL_NGINX_IMAGE:-nginx:1-alpine}
+    restart: unless-stopped
+    ports: ['${PUBLIC_PORT:-443}:443']
+    volumes:
+      - ./configuration/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./tls/ca.pem:/tls/ca.pem:ro
+      - ./tls/server.pem:/tls/server.pem:ro
+      - ./tls/server-key.pem:/tls/server-key.pem:ro
+    depends_on:
+      app: {condition: service_started}
+      keycloak: {condition: service_started}
+volumes:
+  rabbitmq-data:
+  opensearch-data:

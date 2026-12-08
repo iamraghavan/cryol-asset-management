@@ -5,11 +5,20 @@ import type { FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { RequestError, request } from './lib/api'
 import { ConsoleShell } from './components/console-shell'
+import { Dashboard } from './dashboard'
+import { EnrollmentPolicySettings } from './enrollment-policy'
 import { dashboardKey } from './lib/inventory'
 import { Assets } from './asset-registry'
-import { Agents } from './agent-console'
 import { Assignments, Classifications } from './asset-operations'
 import { Peripherals } from './peripherals'
+import { KeycloakSignIn } from './components/keycloak-sign-in'
+import { showSignedOutPage } from './lib/navigation'
+import { Agents } from './agent-console'
+import { OrganizationSwitcher, SSOSignIn } from './components/organization-switcher'
+import { Maintenance } from './maintenance'
+import type { MaintenanceMode } from './maintenance'
+import { Operations } from './operations'
+import type { OperationsMode } from './operations'
 
 type User = { username: string; permissions: string[] }
 type Profile = {
@@ -20,7 +29,7 @@ type Profile = {
 const accountKey = ['account']
 const profileKey = ['organization-profile']
 
-export function Workspace({ page = "organization" }: { page?: "dashboard" | "assets" | "agents" | "organization" | "classifications" | "assignments" | "peripherals" }) {
+export function Workspace({ page = "organization", mode = "employees", maintenanceMode = "work-orders" }: { page?: "dashboard" | "assets" | "agents" | "organization" | "operations" | "maintenance" | "classifications" | "assignments" | "peripherals"; mode?: OperationsMode; maintenanceMode?: MaintenanceMode }) {
   const client = useQueryClient()
   const account = useQuery({
     queryKey: accountKey,
@@ -36,13 +45,17 @@ export function Workspace({ page = "organization" }: { page?: "dashboard" | "ass
   const logout = useMutation({
     mutationFn: () => request('/auth/logout', 'POST'),
     onSuccess: () => {
+      client.clear()
+      showSignedOutPage()
       client.setQueryData(accountKey, null)
       client.removeQueries({ queryKey: profileKey })
       client.removeQueries({ queryKey: ['assets'] })
       client.removeQueries({ queryKey: dashboardKey })
       client.removeQueries({ queryKey: ['agents'] })
-      client.removeQueries({ queryKey: ['assignments'] })
-      client.removeQueries({ queryKey: ['peripherals'] })
+      client.removeQueries({ queryKey: ['enrollment-policy'] })
+      client.removeQueries({ queryKey: ['operations'] })
+ client.removeQueries({ queryKey: ['maintenance'] })
+ client.removeQueries({ queryKey: ['sso-link'] })
     },
   })
   if (account.data) {
@@ -58,9 +71,11 @@ export function Workspace({ page = "organization" }: { page?: "dashboard" | "ass
         {page === 'agents' && (permissions.includes('agents.read')
           ? <Agents permissions={permissions} />
           : <p>You do not have permission to view agents.</p>)}
-        {page === 'classifications' && (permissions.some(permission => ['assets.read', 'agents.read', 'peripherals.read'].includes(permission)) ? <Classifications permissions={permissions} /> : <p>You do not have permission to view classifications.</p>)}
-        {page === 'assignments' && (permissions.includes('assignments.read') && permissions.includes('assets.read') ? <Assignments permissions={permissions} /> : <p>You do not have permission to view assignments.</p>)}
-        {page === 'peripherals' && (permissions.includes('peripherals.read') ? <Peripherals permissions={permissions} /> : <p>You do not have permission to view connected devices.</p>)}
+        {page === 'maintenance' && <Maintenance key={maintenanceMode} mode={maintenanceMode} permissions={permissions} />}
+        {page === 'operations' && <Operations key={mode} mode={mode} permissions={permissions} />}
+        {page === 'classifications' && <Classifications permissions={permissions} />}
+        {page === 'assignments' && permissions.includes('assignments.read') && <Assignments permissions={permissions} />}
+        {page === 'peripherals' && permissions.includes('peripherals.read') && <Peripherals permissions={permissions} />}
         {page === 'organization' && (permissions.includes('settings.read')
           ? <Organization canEdit={permissions.includes('settings.manage')} />
           : <p>You do not have permission to view organization settings.</p>)}
@@ -84,7 +99,7 @@ export function Workspace({ page = "organization" }: { page?: "dashboard" | "ass
 
 function Login() {
   const client = useQueryClient()
-  const config = useQuery({ queryKey: ['auth-config'], queryFn: () => request<{ ssoEnabled: boolean }>('/auth/config'), retry: false })
+  const methods = useQuery({ queryKey: ['auth-methods'], retry: false, queryFn: () => request<{ oidc: boolean }>('/auth/methods') })
   const [pending, setPending] = useState(false)
   const [message, setMessage] = useState('')
   const [showPassword, setShowPassword] = useState(false)
@@ -107,17 +122,14 @@ function Login() {
       setPending(false)
     }
   }
-  if (config.isPending) return <p role="status">Loading sign-in options…</p>
-  if (config.isError) return <><p className="auth-error" role="alert">{config.error.message}</p><button onClick={() => void config.refetch()}>Retry</button></>
-  if (config.data.ssoEnabled) return (
-    <>
-      <h1 className="auth-title">Sign in</h1>
-      <p><a className="button-primary auth-submit" href="/api/v1/auth/sso/login">Sign in with Keycloak</a></p>
-    </>
-  )
+  if (methods.isPending) return <p role="status">Checking sign-in configuration…</p>
+  if (methods.isError) return <div role="alert"><p>Cannot load sign-in configuration.</p><button onClick={() => void methods.refetch()}>Retry</button></div>
+  if (methods.data.oidc) return <KeycloakSignIn />
   return (
     <>
       <h1 className="auth-title">Sign in</h1>
+ <OrganizationSwitcher />
+ <SSOSignIn />
       <form className="login-form" onSubmit={submit}>
         <div className="auth-field">
           <label htmlFor="cryol-username">Username</label>
@@ -150,6 +162,7 @@ function Organization({ canEdit }: { canEdit: boolean }) {
       {profile.isPending && <p role="status">Loading profile…</p>}
       {profile.isError && <><p role="alert">{profile.error.message}</p><button onClick={() => void profile.refetch()}>Retry</button></>}
       {profile.data && <ProfileForm initial={profile.data} canEdit={canEdit} />}
+      <EnrollmentPolicySettings canEdit={canEdit} />
     </>
   )
 }
@@ -181,39 +194,5 @@ function ProfileForm({ initial, canEdit }: { initial: Profile; canEdit: boolean 
       {save.isSuccess && <p role="status">Profile saved.</p>}
       {save.isError && <p role="alert">{save.error.message}</p>}
     </form>
-  )
-}
-
-function Dashboard({ user }: { user: User }) {
-  const canReadProfile = user.permissions.includes('settings.read')
-  const canReadAssets = user.permissions.includes('assets.read')
-  const profile = useQuery({
-    queryKey: profileKey, queryFn: () => request<Profile>('/organization/profile'), enabled: canReadProfile, retry: false,
-  })
-  const summary = useQuery({
-    queryKey: dashboardKey, queryFn: () => request<{ totalAssets: number; activeAssets: number; archivedAssets: number }>('/dashboard/summary'), enabled: canReadAssets, retry: false,
-  })
-  return (
-    <>
-      <h1>Dashboard</h1>
-      {canReadProfile && profile.isPending && <p role="status">Loading organization…</p>}
-      {profile.isError && <p role="alert">{profile.error.message}</p>}
-      {profile.data?.name && <p>{profile.data.name}</p>}
-      {profile.data && !profile.data.name && user.permissions.includes('settings.manage') &&
-        <p><Link to="/console/settings/organization">Set up your organization</Link> to start registering assets.</p>}
-      {canReadAssets && (
-        <section aria-label="Asset summary">
-          {summary.isPending && <p role="status">Loading assets…</p>}
-          {summary.isError && <p role="alert">{summary.error.message} <button onClick={() => void summary.refetch()}>Retry</button></p>}
-          {summary.data && <div className="metric-grid">
-            <Link className="asset-summary" to="/console/assets"><h2>Total assets</h2><strong>{summary.data.totalAssets}</strong></Link>
-            <Link className="asset-summary" to="/console/assets?state=active"><h2>Active assets</h2><strong>{summary.data.activeAssets}</strong></Link>
-            <Link className="asset-summary" to="/console/assets?state=archived"><h2>Archived assets</h2><strong>{summary.data.archivedAssets}</strong></Link>
-          </div>}
-          <p><Link to="/console/assets">Open asset registry</Link></p>
-        </section>
-      )}
-      {!canReadProfile && !canReadAssets && <p>Your account has no dashboard modules enabled.</p>}
-    </>
   )
 }

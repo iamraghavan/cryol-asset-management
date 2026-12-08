@@ -1,0 +1,41 @@
+name: Enterprise installer validation
+on:
+  push:
+    branches: [codex/enterprise-installer]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  enterprise:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with: {node-version: '22'}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+      - uses: actions/setup-dotnet@v5
+        with: {dotnet-version: '10.0.x'}
+      - run: corepack pnpm install --frozen-lockfile
+      - run: node scripts/prepare-release-branding.cjs
+      - name: Build signed offline Linux package and immutable service images
+        run: bash scripts/build-enterprise-release.sh linux-x64
+      - name: Validate enterprise provisioning
+        run: dotnet run --project installer/tests/enterprise/Cryol.Enterprise.Tests.csproj -- "dist/Cryol-$(cat VERSION)-linux-x64-enterprise/payload" "$PWD/.cryol-local/enterprise-ci"
+      - run: corepack pnpm --filter @cryol/web exec playwright install --with-deps chromium
+      - name: Verify SSO, assets, classification, messaging and indexed search
+        run: node scripts/test-enterprise-release.cjs .cryol-local/enterprise-ci
+      - name: Collect service status on failure
+        if: failure()
+        run: |
+          docker ps -a --format 'table {{.Names}}\t{{.Status}}'
+          docker ps -a --filter name=opensearch --format '{{.ID}}' | xargs -r docker logs --tail 80
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: linux-x64-enterprise-validation
+          path: dist/CryolSetup-*-linux-x64-enterprise.tar.gz
+          retention-days: 3

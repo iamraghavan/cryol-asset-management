@@ -18,9 +18,10 @@ import (
 	"github.com/cryol/cryol-asset-management/apps/server/internal/config"
 	"github.com/cryol/cryol-asset-management/apps/server/internal/database"
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-var version = "dev"
+var version = "0.2.0-dev"
 
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -66,16 +67,30 @@ func run(ctx context.Context, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("database startup check failed: %w", err)
 	}
-	sso, err := app.NewSSO(ctx)
+	cache, err := app.NewResponseCache(ctx, os.Getenv("CRYOL_REDIS_URL"), pool)
 	if err != nil {
 		return err
 	}
-	handler := app.Handler(log, check, version, cfg.WebDir, func(r chi.Router) {
-		sso.Mount(r, pool)
-		app.MountIdentity(r, pool, sso)
-		app.MountAssets(r, pool)
-		app.MountAgents(r, pool)
+	defer cache.Close()
+	handler, closeOrganizations, err := app.OrganizationRouter(ctx, cfg.DatabaseURL, pool, func(tenantPool *pgxpool.Pool, slug string, oidcSettings *app.OIDCSettings) http.Handler {
+		return app.Handler(log, func(ctx context.Context) error { return database.Check(ctx, tenantPool) }, version, cfg.WebDir, func(r chi.Router) {
+			pool := tenantPool
+			r.Group(func(r chi.Router) {
+				r.Use(cache.Middleware(pool))
+				app.MountIdentity(r, pool, oidcSettings != nil)
+				app.MountOIDC(r, pool, slug, oidcSettings)
+				app.MountAssets(r, pool)
+				app.MountAgents(r, pool)
+				app.MountOperations(r, pool)
+				app.MountMaintenance(r, pool)
+				app.MountSearch(r, pool)
+			})
+		})
 	})
+	if err != nil {
+		return err
+	}
+	defer closeOrganizations()
 	if cert == "" {
 		local := handler
 		handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

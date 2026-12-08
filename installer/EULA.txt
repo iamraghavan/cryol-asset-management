@@ -1,0 +1,9 @@
+Cryol Asset Management — distribution terms
+
+Install this software only when authorized by the owner or administrator of this computer and your organization.
+
+Application use is governed by the license agreement supplied by your software provider. This installer does not grant additional rights to source code, trademarks, or third-party software.
+
+The distribution contains third-party components with their own license terms. Read LICENSES.md and the accompanying component notices. Retain those notices when redistributing an authorized package.
+
+Setup may create system services, write configuration, provision selected dependencies, and perform database migrations. Existing data is backed up before supported upgrades. Keep business backups and review the installation summary before proceeding.

@@ -15,4 +15,14 @@ test-results/
 /.cryol-local/
 /installer/windows/server/bin/
 /installer/windows/server/obj/
+/installer/windows/wizard/bin/
+/installer/windows/wizard/obj/
+/installer/engine/bin/
+/installer/engine/obj/
+/installer/cli/bin/
+/installer/cli/obj/
+/installer/tests/bin/
+/installer/tests/obj/
+/installer/tests/enterprise/bin/
+/installer/tests/enterprise/obj/
 /artifacts/

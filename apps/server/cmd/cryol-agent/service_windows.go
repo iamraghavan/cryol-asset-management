@@ -108,6 +108,7 @@ func copySetupFile(source, target string, max int64) error {
 func installService(ctx context.Context, log *slog.Logger, args []string) (result error) {
 	fs := flag.NewFlagSet("install-service", flag.ContinueOnError)
 	server := fs.String("server", "", "Cryol HTTPS server origin")
+	organization := fs.String("organization", "", "Cryol organization slug; empty uses default")
 	ca := fs.String("ca", "", "optional organization CA certificate")
 	interval := fs.Duration("interval", 5*time.Minute, "inventory scan interval")
 	local := fs.Bool("local-http", false, "allow an explicit same-computer development connection")
@@ -194,6 +195,9 @@ func installService(ctx context.Context, log *slog.Logger, args []string) (resul
 	defer manager.Disconnect()
 	if service, err := manager.OpenService(serviceName); err == nil {
 		defer service.Close()
+		if err := verifyEnrollmentContext(filepath.Join(state, "identity.json"), *server, *organization, *local); err != nil {
+			return err
+		}
 		return repairInstalledService(ctx, service, root, source)
 	} else if !errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
 		return err
@@ -227,7 +231,7 @@ func installService(ctx context.Context, log *slog.Logger, args []string) (resul
 	if err := copySetupFile(source, executable, 64<<20); err != nil {
 		return err
 	}
-	runArgs := []string{"-server", *server, "-state-dir", state, "-interval", interval.String()}
+	runArgs := []string{"-server", *server, "-state-dir", state, "-interval", interval.String(), "-organization", *organization}
 	if *local {
 		runArgs = append(runArgs, "-local-http")
 	}

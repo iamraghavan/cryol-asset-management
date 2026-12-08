@@ -2,6 +2,7 @@ FROM node:22-bookworm-slim AS web
 WORKDIR /src
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/web/package.json apps/web/package.json
+COPY apps/worker/package.json apps/worker/package.json
 RUN corepack pnpm install --frozen-lockfile
 COPY apps/web apps/web
 RUN corepack pnpm build
@@ -11,7 +12,8 @@ WORKDIR /src
 COPY apps/server/go.mod apps/server/go.sum ./
 RUN go mod download
 COPY apps/server/ ./
-RUN CGO_ENABLED=0 go build -trimpath -o /out/cryol-server ./cmd/cryol-server && \
+ARG CRYOL_VERSION=0.2.0-dev
+RUN CGO_ENABLED=0 go build -trimpath -ldflags "-X main.version=${CRYOL_VERSION}" -o /out/cryol-server ./cmd/cryol-server && \
     CGO_ENABLED=0 go build -trimpath -o /out/cryol-cli ./cmd/cryol-cli
 
 FROM debian:bookworm-slim
