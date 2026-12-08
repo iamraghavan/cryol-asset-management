@@ -88,6 +88,7 @@ public static class Preflight
         var output = process.StandardOutput.ReadToEndAsync(cancel); var error = process.StandardError.ReadToEndAsync(cancel);
         try { await process.WaitForExitAsync(cancel); } catch { if (!process.HasExited) process.Kill(true); throw; }
         var text = await output; await error; // Never include command arguments or stderr credentials in GUI errors.
+        if(process.ExitCode==3010)throw new SetupException("REBOOT_REQUIRED","A Windows prerequisite was installed and requires a restart. Restart Windows, then run setup again. Existing business data was preserved.");
         if (process.ExitCode != 0) throw new SetupException("PROCESS_FAILED", Path.GetFileName(executable) + " failed with exit code " + process.ExitCode + ".");
         return text;
     }

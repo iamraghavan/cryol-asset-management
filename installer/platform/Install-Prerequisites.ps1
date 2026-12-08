@@ -1,10 +1,11 @@
 #Requires -Version 5.1
-param([Parameter(Mandatory=$true)][string]$Redistributable)
+param([Parameter(Mandatory=$true)][string]$Redistributable,[switch]$ProbeOnly)
 $ErrorActionPreference='Stop'
 try{
  if(!(Test-Path -LiteralPath $Redistributable -PathType Leaf)){throw 'The offline Visual C++ redistributable is missing.'}
  $required=[version](Get-Item -LiteralPath $Redistributable).VersionInfo.ProductVersion
  $runtime=Get-ItemProperty 'HKLM:/SOFTWARE/Microsoft/VisualStudio/14.0/VC/Runtimes/x64' -ErrorAction SilentlyContinue
+ if($ProbeOnly){@{required=$required.ToString();installed=$(if($runtime){$runtime.Version}else{''});ready=[bool]($runtime -and $runtime.Installed -eq 1 -and [version]$runtime.Version.TrimStart('v') -ge $required)}|ConvertTo-Json;exit 0}
  if($runtime -and $runtime.Installed -eq 1 -and [version]$runtime.Version.TrimStart('v') -ge $required){Write-Output 'Microsoft Visual C++ runtime is available.';exit 0}
  $signature=Get-AuthenticodeSignature -LiteralPath $Redistributable
  if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)'){throw 'The Windows prerequisite does not have a valid Microsoft signature.'}

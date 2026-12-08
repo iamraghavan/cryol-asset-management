@@ -8,6 +8,9 @@ $release=[IO.Path]::GetFullPath($ReleaseDirectory)
 if (!$release.StartsWith(($root.TrimEnd('\')+'\'),[StringComparison]::OrdinalIgnoreCase)) {throw 'Release directory must belong to this installation.'}
 $data=if ($config.dataDirectory) {[IO.Path]::GetFullPath($config.dataDirectory)} else {Join-Path $root 'data'}
 if ($data -eq [IO.Path]::GetPathRoot($data)) {throw 'Data directory cannot be a drive root.'}
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $release 'install/Install-Prerequisites.ps1') -Redistributable (Join-Path $release 'prerequisites/vc_redist.x64.exe')
+if($LASTEXITCODE -eq 3010){exit 3010}
+if($LASTEXITCODE -ne 0){throw 'The Microsoft Windows runtime prerequisite is not ready.'}
 if ($config.profile -eq 'enterprise') {
     if (!(Get-Command docker.exe -ErrorAction SilentlyContinue)) {throw 'Enterprise profile requires a supported Linux container engine. Install the runtime component or configure external services first.'}
     & docker.exe info --format '{{.OSType}}' | Out-Null
