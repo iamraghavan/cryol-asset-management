@@ -17,8 +17,8 @@ func testDashboardFeatures(t *testing.T, call func(string, string, string, strin
 	if result := call("GET", "/assets?q=site:chennai", "", "", 200); !strings.Contains(result.Body.String(), "TEST-01") {
 		t.Fatal("classification search did not find the asset")
 	}
-	call("GET", "/assets?tag=bad/tag", "", "", 400)
-	call("POST", "/assets", `{"name":"Invalid classification","tags":["bad/tag"]}`, "", 422)
+	call("GET", "/assets?tag=bad!tag", "", "", 400)
+	call("POST", "/assets", `{"name":"Invalid classification","tags":["bad!tag"]}`, "", 422)
 	created := call("POST", "/assets", `{"name":"Classified laptop","tags":["Engineering","site:Chennai","engineering"]}`, "", 201)
 	var item assetRecord
 	if err := json.Unmarshal(created.Body.Bytes(), &item); err != nil || len(item.Tags) != 2 {

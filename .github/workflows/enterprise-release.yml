@@ -32,7 +32,8 @@ jobs:
         if: failure()
         run: |
           docker ps -a --format 'table {{.Names}}\t{{.Status}}'
-          docker ps -a --filter name=opensearch --format '{{.ID}}' | xargs -r docker logs --tail 80
+          docker ps -a --filter name=rabbitmq --format '{{.ID}}' | xargs -r docker logs --tail 60
+          docker ps -a --filter name=opensearch --format '{{.ID}}' | xargs -r docker logs --tail 15
       - uses: actions/upload-artifact@v4
         if: success()
         with:

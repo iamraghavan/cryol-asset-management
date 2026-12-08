@@ -68,6 +68,16 @@ type AssetAssignment struct {
 	ReturnedAt     pgtype.Timestamptz
 	Notes          string
 	OrganizationID pgtype.UUID
+	Assignee       string
+	Department     string
+	Location       string
+	DueDate        pgtype.Date
+	ConditionOut   string
+	CheckedOutAt   pgtype.Timestamptz
+	CheckedOutBy   pgtype.UUID
+	ReturnedBy     pgtype.UUID
+	ConditionIn    pgtype.Text
+	ReturnNotes    string
 }
 
 type AssetLifecycleEvent struct {
@@ -101,6 +111,24 @@ type AuditLog struct {
 	OrganizationID pgtype.UUID
 }
 
+type ClassificationCategory struct {
+	Code           string
+	Label          string
+	SortOrder      int32
+	CreatedBy      pgtype.UUID
+	CreatedAt      pgtype.Timestamptz
+	OrganizationID pgtype.UUID
+}
+
+type ClassificationOption struct {
+	CategoryCode   string
+	Value          string
+	Label          string
+	CreatedBy      pgtype.UUID
+	CreatedAt      pgtype.Timestamptz
+	OrganizationID pgtype.UUID
+}
+
 type ConditionReading struct {
 	OrganizationID pgtype.UUID
 	ID             pgtype.UUID
@@ -130,6 +158,7 @@ type DomainOutbox struct {
 	CompletedAt    pgtype.Timestamptz
 	Attempts       int32
 	LastError      string
+	AvailableAt    pgtype.Timestamptz
 }
 
 type Employee struct {
@@ -144,14 +173,15 @@ type Employee struct {
 }
 
 type EndpointAgent struct {
-	ID              pgtype.UUID
-	DeviceID        pgtype.UUID
-	TokenDigest     []byte
-	Version         string
-	LastSeen        pgtype.Timestamptz
-	LastInventoryAt pgtype.Timestamptz
-	RevokedAt       pgtype.Timestamptz
-	OrganizationID  pgtype.UUID
+	ID                   pgtype.UUID
+	DeviceID             pgtype.UUID
+	TokenDigest          []byte
+	Version              string
+	LastSeen             pgtype.Timestamptz
+	LastInventoryAt      pgtype.Timestamptz
+	RevokedAt            pgtype.Timestamptz
+	OrganizationID       pgtype.UUID
+	PeripheralObservedAt pgtype.Timestamptz
 }
 
 type GooseDbVersion struct {
@@ -175,6 +205,8 @@ type InventoryDevice struct {
 	Architecture   string
 	CreatedAt      pgtype.Timestamptz
 	OrganizationID pgtype.UUID
+	Tags           []string
+	Revision       int32
 }
 
 type InventorySnapshot struct {
@@ -245,6 +277,7 @@ type OidcAuthRequest struct {
 	Nonce          string
 	Verifier       string
 	ExpiresAt      pgtype.Timestamptz
+	ReturnTo       string
 }
 
 type Organization struct {
@@ -269,9 +302,72 @@ type OrganizationProfile struct {
 	OrganizationID     pgtype.UUID
 }
 
+type PeripheralDevice struct {
+	AgentID        pgtype.UUID
+	DeviceKey      string
+	Name           string
+	Class          string
+	Transport      string
+	Manufacturer   string
+	Serial         string
+	Health         string
+	Connected      bool
+	FirstSeen      pgtype.Timestamptz
+	LastSeen       pgtype.Timestamptz
+	ChangedAt      pgtype.Timestamptz
+	Tags           []string
+	Revision       int32
+	OrganizationID pgtype.UUID
+}
+
+type PeripheralEvent struct {
+	ID                  int64
+	AgentID             pgtype.UUID
+	DeviceKey           string
+	Name                string
+	Kind                string
+	ObservedAt          pgtype.Timestamptz
+	ReceivedAt          pgtype.Timestamptz
+	AcknowledgedAt      pgtype.Timestamptz
+	AcknowledgedBy      pgtype.UUID
+	IsNew               bool
+	Severity            string
+	Class               string
+	Transport           string
+	Context             []byte
+	ResolvedAt          pgtype.Timestamptz
+	AcknowledgementNote string
+	OrganizationID      pgtype.UUID
+}
+
+type PeripheralReport struct {
+	AgentID        pgtype.UUID
+	RunID          pgtype.UUID
+	ScannedAt      pgtype.Timestamptz
+	ReceivedAt     pgtype.Timestamptz
+	Status         string
+	Digest         []byte
+	OrganizationID pgtype.UUID
+}
+
 type RolePermission struct {
 	RoleCode       string
 	PermissionCode string
+}
+
+type SearchOutbox struct {
+	OrganizationID pgtype.UUID
+	Sequence       int64
+	Kind           string
+	EntityKey      string
+	Document       []byte
+	State          string
+	Attempts       int32
+	AvailableAt    pgtype.Timestamptz
+	DispatchedAt   pgtype.Timestamptz
+	CompletedAt    pgtype.Timestamptz
+	LastError      string
+	CreatedAt      pgtype.Timestamptz
 }
 
 type SoftwareLicense struct {

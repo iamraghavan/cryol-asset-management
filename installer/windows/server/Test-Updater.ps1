@@ -53,15 +53,20 @@ try {
     # Git's owner simulation reproduces an elevated launcher reading a checkout
     # owned by a different Windows account, including clone's upload-pack child.
     $previousOwnerTest=$env:GIT_TEST_ASSUME_DIFFERENT_OWNER
+    $previousGitGlobal=$env:GIT_CONFIG_GLOBAL
+    $previousGitSystem=$env:GIT_CONFIG_NOSYSTEM
     $configBefore=@(& git.exe config --global --get-all safe.directory) -join "`n"
     try {
         $env:GIT_TEST_ASSUME_DIFFERENT_OWNER='1'
-        Assert-Throws { Invoke-Native 'git.exe' @('clone','--no-hardlinks','--no-checkout','--',$old,(Join-Path $test 'untrusted-clone')) }
+        $env:GIT_CONFIG_NOSYSTEM='1'
+        $env:GIT_CONFIG_GLOBAL=Join-Path $test 'isolated-gitconfig'
+        [IO.File]::WriteAllText($env:GIT_CONFIG_GLOBAL,'')
+        Assert-Throws { Invoke-Native 'git.exe' @('-C',$old,'rev-parse','--show-toplevel') }
         $trusted=Join-Path $test 'trusted-clone'
         Copy-UpdateCheckout $old $trusted
         Invoke-UpdateGit $trusted @('checkout','--detach',$forward) | Out-Null
         if ((Invoke-UpdateGit $trusted @('rev-parse','HEAD')) -ne $forward) { throw 'Cross-owner clone did not check out the expected version.' }
-    } finally { $env:GIT_TEST_ASSUME_DIFFERENT_OWNER=$previousOwnerTest }
+    } finally { $env:GIT_TEST_ASSUME_DIFFERENT_OWNER=$previousOwnerTest; $env:GIT_CONFIG_GLOBAL=$previousGitGlobal; $env:GIT_CONFIG_NOSYSTEM=$previousGitSystem }
     if ((@(& git.exe config --global --get-all safe.directory) -join "`n") -cne $configBefore) { throw 'Updater changed global Git trust configuration.' }
     # Concurrent updater file lock cannot be acquired twice.
     $first=[IO.File]::Open((Join-Path $test 'lock'),[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)

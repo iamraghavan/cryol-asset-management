@@ -64,7 +64,9 @@ public static class ContainerProvisioner
             if (images.Length == 0) throw new SetupException("OFFLINE_IMAGES_MISSING", "The offline enterprise package has no service image archives.");
             foreach (var image in images) await Preflight.Execute(executable, ["load", "--input", image], cancel);
         } else await Compose("pull");
-        await Preflight.Execute(executable,["run","--rm","--network","none","--user","0:0","--entrypoint","sh","-v",Path.Combine(data,"tls")+":/tls",composeEnvironment["CRYOL_POSTGRES_IMAGE"],"-c","chmod 600 /tls/app-key.pem /tls/opensearch-key.pem /tls/rabbitmq-key.pem; chown 10001:10001 /tls/app-key.pem; chown 1000:1000 /tls/opensearch-key.pem; chown 999:999 /tls/rabbitmq-key.pem"],cancel);
+        var rabbitIdentity=(await Preflight.Execute(executable,["run","--rm","--network","none","--entrypoint","sh",composeEnvironment["CRYOL_RABBITMQ_IMAGE"],"-c","id -u rabbitmq; id -g rabbitmq"],cancel)).Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
+        if(rabbitIdentity.Length!=2 || rabbitIdentity.Any(x=>!System.Text.RegularExpressions.Regex.IsMatch(x,@"^\d{1,10}$")))throw new SetupException("RABBITMQ_IDENTITY","Cannot determine the packaged RabbitMQ service account.");
+        await Preflight.Execute(executable,["run","--rm","--network","none","--user","0:0","--entrypoint","sh","-v",Path.Combine(data,"tls")+":/tls",composeEnvironment["CRYOL_POSTGRES_IMAGE"],"-c","set -eu; chmod 600 /tls/app-key.pem /tls/opensearch-key.pem /tls/rabbitmq-key.pem; chown 10001:10001 /tls/app-key.pem; chown 1000:1000 /tls/opensearch-key.pem; chown "+string.Join(':',rabbitIdentity)+" /tls/rabbitmq-key.pem"],cancel);
         progress.Report(new("database", "Starting the managed database", 40, false));
         await Compose("up", "-d", "--wait", "--wait-timeout", "180", "postgres");
         await Compose("stop", "worker", "app", "nginx", "keycloak");
