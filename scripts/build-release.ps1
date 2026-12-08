@@ -77,6 +77,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [IO.Compression.ZipFile]::CreateFromDirectory($wizard,$zip,[IO.Compression.CompressionLevel]::Optimal,$false)
 $compiler=Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $exe=Join-Path $root ('dist/CryolSetup-'+$version+'-windows-x64.exe')
-Native $compiler @('/nologo','/target:winexe','/platform:x64','/optimize+',('/out:'+$exe),('/win32manifest:'+(Join-Path $root 'installer/windows/wizard/app.manifest')),('/win32icon:'+(Join-Path $root 'installer/windows/wizard/assets/cryol.ico')),('/resource:'+$zip+',wizard.zip'),'/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/reference:System.Windows.Forms.dll',(Join-Path $root 'installer/windows/wizard/Bootstrap.cs'))
+Native $compiler @('/nologo','/target:winexe','/platform:x64','/optimize+',('/out:'+$exe),('/win32manifest:'+(Join-Path $root 'installer/windows/wizard/app.manifest')),('/win32icon:'+(Join-Path $root 'installer/windows/wizard/assets/cryol.ico')),('/resource:'+$zip+',wizard.zip'),'/reference:System.IO.Compression.dll','/reference:System.IO.Compression.FileSystem.dll','/reference:System.Windows.Forms.dll','/reference:System.Drawing.dll',(Join-Path $root 'installer/windows/wizard/Bootstrap.cs'))
 Get-FileHash -LiteralPath $exe -Algorithm SHA256 | Select-Object Hash,Path
 Write-Output "Built installer: $exe"

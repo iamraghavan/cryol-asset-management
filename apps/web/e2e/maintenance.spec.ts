@@ -6,6 +6,7 @@ for (const width of [390, 1440]) {
     const orders: Record<string, unknown>[] = []
     await page.route('**/api/v1/**', async route => {
       const path = new URL(route.request().url()).pathname.replace('/api/v1', '')
+      if (path === '/system/version') { await route.fulfill({ json: { version: '0.2.0' } }); return }
       let result: unknown
       if (path === '/auth/me') result = { username: 'maintenance-admin', permissions: ['maintenance.read', 'maintenance.manage', 'stock.manage', 'assets.read', 'people.read'] }
       else if (path === '/system/organizations') result = { items: [{ slug: 'default', name: 'Maintenance organization' }] }

@@ -1,0 +1,26 @@
+name: Native installer checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  windows-wizard:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with: {dotnet-version: '10.0.x'}
+      - name: Prepare an isolated validation signing key
+        run: node scripts/prepare-release-branding.cjs
+      - name: Validate signatures, corruption handling, installation and repair
+        run: dotnet run --project installer/tests/Cryol.Installation.Tests.csproj -- .cryol-local/release-signing-private.pem
+      - name: Exercise native wizard accessibility and navigation
+        shell: powershell
+        run: ./installer/windows/wizard/Test-Wizard.ps1 -Dotnet (Get-Command dotnet.exe).Source
+      - name: Publish production wizard with administrator manifest
+        run: dotnet publish installer/windows/wizard/CryolSetupWizard.csproj -c Release -r win-x64 -p:Platform=x64 -o artifacts/CryolSetupWizard
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-wizard-validation
+          path: artifacts/CryolSetupWizard/
+          retention-days: 3

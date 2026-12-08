@@ -18,6 +18,7 @@ async function fixture(page: Page, readOnly = false) {
   await page.route('**/api/v1/**', async route => {
     const url = new URL(route.request().url())
     const path = url.pathname.replace('/api/v1', '')
+    if (path === '/system/version') { await route.fulfill({ json: { version: '0.2.0' } }); return }
     const method = route.request().method()
     let result: unknown
     if (path === '/auth/me') result = { id: 'operator', username: 'test-operator', permissions }

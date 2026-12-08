@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Controller, useForm } from 'react-hook-form'
 import { useBlocker, useSearchParams } from 'react-router'
 import { RecordDrawer } from './components/record-drawer'
+import { AssetLifecycle } from './components/asset-lifecycle'
 import { AssetAssignments, BulkTags } from './asset-operations'
 import { TagChips, TagInput } from './components/classification-tags'
 import { AssetEndpointContext } from './asset-endpoint-context'
@@ -319,6 +320,7 @@ function AssetView({ asset, permissions, canEdit, canArchive, onEdit, onChanged 
       </dl>
       {permissions.includes('agents.read') && <AssetEndpointContext assetId={asset.id} peripherals={permissions.includes('peripherals.read')} />}
       {permissions.includes('assignments.read') && <AssetAssignments asset={asset} permissions={permissions} />}
+      <AssetLifecycle asset={asset} canEdit={canEdit} canDispose={canArchive} />
       <h3>Activity history</h3>
       {asset.history?.length ? <ol className="activity-log">{asset.history.map((event, i) => <li key={`${event.at}-${i}`}>
         <span>{eventLabels[event.action] ?? event.action}</span><time dateTime={event.at}>{new Date(event.at).toLocaleString()}</time>

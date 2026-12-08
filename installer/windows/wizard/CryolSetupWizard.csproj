@@ -11,5 +11,8 @@
   </PropertyGroup>
   <ItemGroup><PackageReference Include="Microsoft.WindowsAppSDK" Version="2.7.0" /></ItemGroup>
   <ItemGroup><ProjectReference Include="../../engine/Cryol.Installation.csproj" /><Compile Remove="Bootstrap.cs" /></ItemGroup>
-  <ItemGroup><Content Update="assets/cryol.png" CopyToOutputDirectory="PreserveNewest" /><Content Include="../../EULA.txt" Link="EULA.txt" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <ItemGroup><Content Include="assets/**/*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" /><Content Include="../../EULA.txt" Link="EULA.txt" CopyToOutputDirectory="PreserveNewest" /></ItemGroup>
+  <Target Name="IncludeApplicationResources" AfterTargets="ComputeFilesToPublish">
+    <ItemGroup><ResolvedFileToPublish Include="$(TargetDir)$(AssemblyName).pri" RelativePath="$(AssemblyName).pri" CopyToPublishDirectory="PreserveNewest" /></ItemGroup>
+  </Target>
 </Project>

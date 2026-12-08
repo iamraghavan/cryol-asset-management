@@ -9,6 +9,7 @@ for (const width of [320, 390, 768, 1440]) {
     await page.route('**/api/v1/**', async route => {
       const url = new URL(route.request().url())
       const path = url.pathname.replace('/api/v1', '')
+      if (path === '/system/version') { await route.fulfill({ json: { version: '0.2.0' } }); return }
       let result: unknown = {}
       if (path === '/auth/me') result = { username: 'administrator-with-a-long-name', permissions }
       else if (path === '/system/organizations') result = { items: [{ slug: 'default', name: 'Test organization', ssoEnabled: false }] }

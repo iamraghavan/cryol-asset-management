@@ -43,6 +43,10 @@ try
         File.WriteAllText(file, "corrupted file!");
         try { await new InstallationEngine(progress).Apply(config with { Action = "repair" }, CancellationToken.None); throw new Exception("Corrupted repair accepted"); } catch (SetupException) { passed++; }
         Assert(File.ReadAllText(Path.Combine(config.Directory, "installation.json")) == before, "Failed repair changed installed metadata");
+        File.WriteAllText(file, "verified package");
+        manifest=manifest with {Version="0.1.0"}; Sign(releaseKey);
+        try {await new InstallationEngine(progress).Apply(config with {Action="update"},CancellationToken.None);throw new Exception("Downgrade accepted");}catch(SetupException error){Assert(error.Code=="DOWNGRADE_BLOCKED","Unexpected downgrade failure");}
+        Assert(File.ReadAllText(Path.Combine(config.Directory,"installation.json"))==before,"Blocked downgrade changed installed metadata");
     }
     Console.WriteLine($"PASS: {passed} installer signature, path, ZIP, configuration, installation and repair checks.");
     return 0;

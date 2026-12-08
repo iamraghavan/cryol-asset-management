@@ -33,12 +33,13 @@ public sealed partial class MainWindow : Window
 
     private void Text(string label, string value, Action<string> update, bool password = false)
     {
-        if (password) { var input = new PasswordBox { Header = label, Password = value }; input.PasswordChanged += (_, _) => update(input.Password); Fields.Children.Add(input); }
-        else { var input = new TextBox { Header = label, Text = value, HorizontalAlignment = HorizontalAlignment.Stretch }; input.TextChanged += (_, _) => update(input.Text); Fields.Children.Add(input); }
+        if (password) { var input = new PasswordBox { Header = label, Password = value }; AutomationProperties.SetName(input,label); input.PasswordChanged += (_, _) => update(input.Password); Fields.Children.Add(input); }
+        else { var input = new TextBox { Header = label, Text = value, HorizontalAlignment = HorizontalAlignment.Stretch }; AutomationProperties.SetName(input,label); input.TextChanged += (_, _) => update(input.Text); Fields.Children.Add(input); }
     }
     private void Choice(string label, string[] options, string selected, Action<string> update)
     {
         var input = new ComboBox { Header = label, ItemsSource = options, SelectedItem = selected, HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(input,label);
         input.SelectionChanged += (_, _) => { if (input.SelectedItem is string value) update(value); }; Fields.Children.Add(input);
     }
     private void Toggle(string label, bool value, Action<bool> update)

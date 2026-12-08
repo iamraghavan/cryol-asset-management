@@ -74,6 +74,7 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
             <NavLink to="/system" title="System status"><Activity /><span className="nav-label">System status</span></NavLink>
           </details>
         </nav>
+        <ApplicationVersion />
       </aside>
       <div className="shell-main">
         <header className="topbar">
@@ -106,6 +107,11 @@ export function ConsoleShell({ page, user, permissions, signingOut, onSignOut, c
 }
 
 type SearchRecord = { kind: 'asset' | 'endpoint' | 'peripheral'; key: string; name: string; tags: string[] }
+
+function ApplicationVersion() {
+  const version = useQuery({ queryKey: ['system', 'version'], queryFn: ({ signal }) => request<{ version: string }>('/system/version', 'GET', undefined, signal), staleTime: Infinity, retry: false })
+  return version.data ? <small className="nav-label" style={{ padding: '12px 16px' }}>Version {version.data.version}</small> : null
+}
 
 function searchDestination(record: SearchRecord) {
   if (record.kind === 'asset') return '/console/assets?' + new URLSearchParams({ asset: record.key })
@@ -144,7 +150,7 @@ function SearchPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o
           targets[(index + (event.key === 'ArrowDown' ? 1 : targets.length - 1)) % targets.length]?.focus()
         }}>
           <header><div><Dialog.Title>Search inventory</Dialog.Title><Dialog.Description>Find assets, endpoints and peripherals by name, classification or serial number.</Dialog.Description></div><Dialog.Close asChild><button className="icon-button" aria-label="Close search"><X size={18} /></button></Dialog.Close></header>
-          <form onSubmit={(event) => { event.preventDefault(); if (results.data?.items[0]) go(searchDestination(results.data.items[0])) }}>
+          <form onSubmit={(event) => { event.preventDefault(); if (query.trim() === q && results.data?.items[0]) go(searchDestination(results.data.items[0])) }}>
             <input aria-label="Inventory search query" placeholder="Enter at least two characters" maxLength={120} value={query} onChange={(event) => setQuery(event.target.value)} />
           </form>
           <div className="search-results" aria-live="polite">

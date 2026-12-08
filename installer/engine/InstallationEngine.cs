@@ -34,6 +34,15 @@ public sealed class InstallationEngine(IProgress<ProgressEvent> progress)
         var manifest = Packages.Verify(source);
         if (manifest.Platform != Preflight.Platform) throw new SetupException("WRONG_ARCHITECTURE", "The package does not match this operating system and architecture.");
         foreach (var component in config.Components) if (!manifest.Components.Contains(component)) throw new SetupException("COMPONENT_UNAVAILABLE", "This signed package does not include the selected component: " + component);
+        var installedPath=Path.Combine(root,"installation.json");
+        if(File.Exists(installedPath)) {
+            using var installed=JsonDocument.Parse(File.ReadAllText(installedPath));
+            var previousVersion=installed.RootElement.GetProperty("version").GetString()!;
+            var previousProfile=installed.RootElement.GetProperty("profile").GetString();
+            if(previousProfile!=config.Profile)throw new SetupException("PROFILE_CHANGE_UNSUPPORTED","Update or repair using the existing installation profile. Create a separate installation to change server architecture.");
+            var previous=Version.Parse(previousVersion.Split('-')[0]);var next=Version.Parse(manifest.Version.Split('-')[0]);
+            if(next<previous || (next==previous && !previousVersion.Contains('-') && manifest.Version.Contains('-')))throw new SetupException("DOWNGRADE_BLOCKED","This package is older than the installed application. Business data and the current release were preserved.");
+        }else if(config.Action is "update" or "repair")throw new SetupException("INSTALLATION_NOT_FOUND","Select an existing managed installation for update or repair.");
         var release = Packages.Inside(root, "releases/" + manifest.Version + "-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(release);
         Report("stage", "Preparing the new application version", 20);

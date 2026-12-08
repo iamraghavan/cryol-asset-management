@@ -3,6 +3,10 @@ namespace Cryol.Setup;
 public partial class App : Application
 {
     private Window? window;
-    public App() { InitializeComponent(); }
-    protected override void OnLaunched(LaunchActivatedEventArgs args) { window = new MainWindow(); window.Activate(); }
+    public App() {
+        UnhandledException += (_, args) => RecordFailure(args.Exception);
+        try { InitializeComponent(); } catch (Exception error) { RecordFailure(error); throw; }
+    }
+    protected override void OnLaunched(LaunchActivatedEventArgs args) { try { window = new MainWindow(); window.Activate(); } catch (Exception error) { RecordFailure(error); throw; } }
+    private static void RecordFailure(Exception error) { try { File.WriteAllText(Path.Combine(Path.GetTempPath(),"CryolSetup-wizard-error.log"),error.ToString()); } catch { } }
 }

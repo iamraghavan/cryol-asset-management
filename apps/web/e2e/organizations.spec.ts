@@ -5,6 +5,7 @@ test('organization switch creates fresh authenticated query state at mobile widt
   const requests: string[] = []
   await page.route('**/api/v1/**', async route => {
     const path = new URL(route.request().url()).pathname.replace('/api/v1', '')
+    if (path === '/system/version') { await route.fulfill({ json: { version: '0.2.0' } }); return }
     const slug = route.request().headers()['x-cryol-organization']
     requests.push(slug + ':' + path)
     const second = slug === 'second'
