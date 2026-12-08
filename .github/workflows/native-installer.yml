@@ -19,6 +19,11 @@ jobs:
         run: ./installer/windows/wizard/Test-Wizard.ps1 -Dotnet (Get-Command dotnet.exe).Source
       - name: Publish production wizard with administrator manifest
         run: dotnet publish installer/windows/wizard/CryolSetupWizard.csproj -c Release -r win-x64 -p:Platform=x64 -o artifacts/CryolSetupWizard
+      - name: Publish the self-contained Windows service host
+        run: dotnet publish installer/cli/CryolSetup.Cli.csproj -c Release -r win-x64 --self-contained true -o artifacts/service-host
+      - name: Validate actual Windows service registration and repair
+        shell: powershell
+        run: ./installer/windows/server/Test-ManagedService.ps1 -ServiceEngineDirectory artifacts/service-host
       - uses: actions/upload-artifact@v4
         with:
           name: native-wizard-validation
