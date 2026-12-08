@@ -4,6 +4,10 @@ Windows setup contains a native Fluent UI wizard, a self-contained engine and a
 signed offline payload. It requests administrator access. Payloads use RSA-PSS
 signatures and per-file SHA-256 verification. Development executables do not have
 an Authenticode publisher signature.
+The offline Windows bundle includes a Microsoft-signed Visual C++ redistributable.
+Setup installs it only when the bundled runtime version is required. If Windows
+reports that a restart is needed, setup returns 3010 and can be rerun afterward;
+it does not reboot the computer automatically.
 
 | Profile | Installation |
 | --- | --- |

@@ -36,6 +36,14 @@ Copy-Item -Path 'installer/platform/*' -Destination (Join-Path $payload 'install
 Copy-Item -Path 'installer/windows/wizard/assets/*' -Destination (Join-Path $payload 'branding') -Force
 Copy-Item -LiteralPath LICENSES.md -Destination $payload
 Copy-Item -LiteralPath deploy -Destination $payload -Recurse -Force
+$redistributable=Join-Path $root '.cryol-local/prerequisites/vc_redist.x64.exe'
+if(!(Test-Path -LiteralPath $redistributable)){
+    New-Item -ItemType Directory -Path (Split-Path $redistributable) -Force | Out-Null
+    Invoke-WebRequest -UseBasicParsing -Uri 'https://aka.ms/vc14/vc_redist.x64.exe' -OutFile $redistributable
+}
+$signature=Get-AuthenticodeSignature -LiteralPath $redistributable
+if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(^|,\s*)CN=Microsoft Corporation(,|$)'){throw 'The Windows runtime prerequisite must have a valid Microsoft signature.'}
+Copy-Item -LiteralPath $redistributable -Destination (New-Item -ItemType Directory -Path (Join-Path $payload 'prerequisites') -Force).FullName
 $components='client,server'
 if ($IncludeNativeRuntime) {
     $runtime=New-Item -ItemType Directory -Path (Join-Path $payload 'runtime') -Force

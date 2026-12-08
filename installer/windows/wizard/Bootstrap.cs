@@ -42,6 +42,14 @@ internal static class Bootstrap
                     Directory.CreateDirectory(Path.GetDirectoryName(target)); entry.ExtractToFile(target);
                 }
             }
+            var prerequisites = new ProcessStartInfo { FileName = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"), UseShellExecute = false, CreateNoWindow = true, Arguments = "-NoProfile -ExecutionPolicy Bypass -File \"" + Path.Combine(root, @"payload\install\Install-Prerequisites.ps1") + "\" -Redistributable \"" + Path.Combine(root, @"payload\prerequisites\vc_redist.x64.exe") + "\"" };
+            if (splash != null) splash.ControlBox = false;
+            using (Process process = Process.Start(prerequisites))
+            {
+                while (!process.WaitForExit(100)) if (splash != null) Application.DoEvents();
+                if (process.ExitCode == 3010) { if (!silent) MessageBox.Show("The Microsoft Windows runtime was installed. Restart Windows, then run Cryol Setup again.", "Restart required", MessageBoxButtons.OK, MessageBoxIcon.Information); return 3010; }
+                if (process.ExitCode != 0) throw new InvalidOperationException("The Microsoft Windows runtime prerequisite could not be installed. Run Cryol Setup as administrator and check the complete package.");
+            }
             if (splash != null) { splash.Close(); splash.Dispose(); splash = null; }
             var start = new ProcessStartInfo { FileName = Path.Combine(root, silent ? @"engine\cryol-setup.exe" : "CryolSetupWizard.exe"), UseShellExecute = false, CreateNoWindow = silent, WorkingDirectory = root };
             if (silent)

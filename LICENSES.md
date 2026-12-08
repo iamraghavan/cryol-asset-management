@@ -19,6 +19,7 @@
 | RabbitMQ | MPL-2.0 |
 | NGINX | BSD-2-Clause |
 | .NET runtime and Windows App SDK | MIT |
+| Microsoft Visual C++ Redistributable | Microsoft Software License Terms |
 | Eclipse Temurin OpenJDK runtime | GPL-2.0 with Classpath Exception; see bundled legal notices |
 
 Retain the applicable copyright and license notices with redistributable artifacts. Frontend build, lint, generator and test tooling are development inputs. Review actual installer contents and regenerate the complete notices before shipping packages.
