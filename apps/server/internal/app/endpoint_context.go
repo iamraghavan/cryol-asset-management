@@ -193,6 +193,13 @@ func listEndpointOverview(w http.ResponseWriter, r *http.Request, pool *pgxpool.
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	state := r.URL.Query().Get("state")
+	if legacy := r.URL.Query().Get("status"); legacy != "" {
+		if state != "" && state != legacy {
+			fail(w, r, 400, "INVALID_FILTER", "Choose one endpoint status.")
+			return
+		}
+		state = legacy
+	}
 	tag := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("tag")))
 	if !validOperationText(q, 120) || (tag != "" && !tagFormat.MatchString(tag)) || (state != "" && state != "online" && state != "offline" && state != "revoked" && state != "alerts") {
 		fail(w, r, 400, "INVALID_FILTER", "Check endpoint search, classification, or status.")
@@ -211,7 +218,7 @@ func listEndpointOverview(w http.ResponseWriter, r *http.Request, pool *pgxpool.
      FROM endpoint_agent a JOIN inventory_device d ON d.id=a.device_id LEFT JOIN asset ON asset.id=d.asset_id
      LEFT JOIN LATERAL (SELECT payload->>'osName' os_name,payload->>'serial' serial FROM inventory_snapshot WHERE $3 AND agent_id=a.id ORDER BY scanned_at DESC,received_at DESC,run_id DESC LIMIT 1) latest ON true
      WHERE ($5='' OR a.id=NULLIF($5,'')::uuid) AND ($6='' OR strpos(lower(d.hostname||' '||d.os_family||' '||coalesce(latest.serial,'')||' '||array_to_string(d.tags,' ')||CASE WHEN $2 THEN ' '||coalesce(asset.asset_number,'')||' '||array_to_string(coalesce(asset.tags,'{}'),' ') ELSE '' END),lower($6))>0)
-     AND ($7='' OR ($7='revoked' AND a.revoked_at IS NOT NULL) OR ($7='online' AND a.revoked_at IS NULL AND a.last_seen>now()-interval '15 minutes')
+     AND (($7='' AND (a.revoked_at IS NULL OR $5<>'')) OR ($7='revoked' AND a.revoked_at IS NOT NULL) OR ($7='online' AND a.revoked_at IS NULL AND a.last_seen>now()-interval '15 minutes')
        OR ($7='offline' AND a.revoked_at IS NULL AND a.last_seen<=now()-interval '15 minutes') OR ($7='alerts' AND $4 AND EXISTS(SELECT 1 FROM peripheral_event p WHERE agent_id=a.id AND kind<>'discovered' AND acknowledged_at IS NULL AND resolved_at IS NULL AND `+userPeripheralSQL("p", true)+`)))
      AND ($8='' OR $8=ANY(d.tags) OR ($2 AND $8=ANY(coalesce(asset.tags,'{}'))))
      ORDER BY a.last_seen DESC,a.id LIMIT 51 OFFSET $1`, (page-1)*50, seeAssets, seeHardware, seePeripherals, id, q, state, tag)

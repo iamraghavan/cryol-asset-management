@@ -10,6 +10,9 @@ $suffix=[guid]::NewGuid().ToString('N').Substring(0,12)
 $role='cryol_test_'+$suffix
 $password=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
 $cases=@(
+ @('CRYOL_TEST_DATABASE_URL','./internal/database','TestInstallationMigration'),
+ @('CRYOL_IDENTITY_TEST_DATABASE_URL','./internal/app','TestIdentityAndOrganization'),
+ @('CRYOL_OIDC_TEST_DATABASE_URL','./internal/auth','TestOIDCAccountMapping'),
  @('CRYOL_PERIPHERAL_UPGRADE_TEST_DATABASE_URL','./internal/database','TestPeripheralLineageUpgradePreservesRecords'),
  @('CRYOL_UPGRADE_TEST_DATABASE_URL','./internal/database','TestOrganizationUpgradePreservesLegacyData'),
  @('CRYOL_OPERATIONS_TEST_DATABASE_URL','./internal/app','TestAssetOperationsAndPeripheralHistory'),

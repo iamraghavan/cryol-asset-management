@@ -34,6 +34,10 @@ jobs:
           docker ps -a --format 'table {{.Names}}\t{{.Status}}'
           docker ps -a --filter name=rabbitmq --format '{{.ID}}' | xargs -r docker logs --tail 60
           docker ps -a --filter name=opensearch --format '{{.ID}}' | xargs -r docker logs --tail 15
+          docker ps -a --filter name=worker --format '{{.ID}}' | xargs -r docker logs --tail 30
+          for container in $(docker ps --filter name=postgres --format '{{.ID}}'); do
+            docker exec "$container" sh -c 'PGPASSWORD="$CRYOL_MIGRATION_PASSWORD" psql -U cryol_migrator -d cryol -c "SELECT state,last_error,count(*) FROM search_outbox GROUP BY state,last_error"'
+          done
       - uses: actions/upload-artifact@v4
         if: success()
         with:

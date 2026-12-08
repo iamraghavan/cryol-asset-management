@@ -42,9 +42,11 @@ export async function createRabbitWorker({ databaseURL, rabbitURL, instanceID, o
         }
       }
       channel.ack(message)
-    } catch {
+    } catch (error) {
+      const code = /^SEARCH_[A-Z_]+_\d{3}$/.test(error?.message ?? '') ? error.message : 'PROCESSING_FAILED'
+      reportError(code)
       try {
-        const result = await pool.query(`UPDATE ${table} SET attempts=attempts+1,state=CASE WHEN attempts>=4 THEN 'failed' ELSE 'pending' END,last_error='PROCESSING_FAILED',available_at=now()+make_interval(secs=>least(300,power(2,least(attempts,8))::integer)) WHERE ${key}=$1 AND state<>'completed' RETURNING state`, [value])
+        const result = await pool.query(`UPDATE ${table} SET attempts=attempts+1,state=CASE WHEN attempts>=4 THEN 'failed' ELSE 'pending' END,last_error=$2,available_at=now()+make_interval(secs=>least(300,power(2,least(attempts,8))::integer)) WHERE ${key}=$1 AND state<>'completed' RETURNING state`, [value, code])
         if (result.rows[0]?.state === 'failed') channel.nack(message, false, false)
         else channel.ack(message) // PostgreSQL retains the retry until available_at.
       } catch { reportError('DATABASE_UNAVAILABLE'); await connection?.close().catch(() => {}) }

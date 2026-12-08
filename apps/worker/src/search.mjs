@@ -24,9 +24,9 @@ export function createSearchIndexer({ address, username, password, instanceID, o
         const result = await request('/' + index, 'PUT', { mappings: { dynamic: 'strict', properties } })
         if (!result.ok) {
           const body = await result.json().catch(() => ({}))
-          if (result.status !== 400 || body.error?.type !== 'resource_already_exists_exception') throw new Error('SEARCH_INDEX_UNAVAILABLE')
+          if (result.status !== 400 || body.error?.type !== 'resource_already_exists_exception') throw new Error('SEARCH_INDEX_UNAVAILABLE_' + result.status)
           const mapping = await request('/' + index + '/_mapping', 'PUT', { properties })
-          if (!mapping.ok) throw new Error('SEARCH_MAPPING_UNAVAILABLE')
+          if (!mapping.ok) throw new Error('SEARCH_MAPPING_UNAVAILABLE_' + mapping.status)
         }
         ready = true
       }
@@ -34,7 +34,7 @@ export function createSearchIndexer({ address, username, password, instanceID, o
       const id = createHash('sha256').update(row.kind + ':' + row.entity_key).digest('hex')
       const result = await request('/' + index + '/_doc/' + id + '?version=' + row.sequence + '&version_type=external_gte', 'PUT', row.document)
       // A newer event is already indexed; this older delivery is safely complete.
-      if (!result.ok && result.status !== 409) throw new Error('SEARCH_WRITE_FAILED')
+      if (!result.ok && result.status !== 409) throw new Error('SEARCH_WRITE_FAILED_' + result.status)
     },
   }
 }
