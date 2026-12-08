@@ -43,12 +43,14 @@ if ($IncludeNativeRuntime) {
     if (!$pg) {throw 'A verified PostgreSQL distribution is required for the offline server package.'}
     $pgTarget=New-Item -ItemType Directory -Path (Join-Path $runtime.FullName 'postgres') -Force
     foreach ($folder in @('bin','lib','share')) {Copy-Item -LiteralPath (Join-Path $pg.FullName $folder) -Destination $pgTarget.FullName -Recurse -Force}
+    foreach ($notice in @('server_license.txt','commandlinetools_3rd_party_licenses.txt')) {if(Test-Path -LiteralPath (Join-Path $pg.FullName $notice)){Copy-Item -LiteralPath (Join-Path $pg.FullName $notice) -Destination $pgTarget.FullName}}
     $jdk=Get-ChildItem .cryol-local -Directory -Filter 'jdk-*' | Sort-Object Name -Descending | Select-Object -First 1
     $kc=Get-ChildItem .cryol-local -Directory -Filter 'keycloak-*' | Sort-Object Name -Descending | Select-Object -First 1
     if (!$jdk -or !$kc) {throw 'Verified JDK and Keycloak distributions are required for the offline server package.'}
     Copy-Item -LiteralPath $jdk.FullName -Destination (Join-Path $runtime.FullName 'jdk') -Recurse -Force
     $kcTarget=New-Item -ItemType Directory -Path (Join-Path $runtime.FullName 'keycloak') -Force
     foreach ($folder in @('bin','lib','providers')) {Copy-Item -LiteralPath (Join-Path $kc.FullName $folder) -Destination $kcTarget.FullName -Recurse -Force}
+    foreach ($notice in @('LICENSE.txt','LICENSE','README.md')) {if(Test-Path -LiteralPath (Join-Path $kc.FullName $notice)){Copy-Item -LiteralPath (Join-Path $kc.FullName $notice) -Destination $kcTarget.FullName}}
     $conf=New-Item -ItemType Directory -Path (Join-Path $kcTarget.FullName 'conf') -Force
     [IO.File]::WriteAllText((Join-Path $conf.FullName 'keycloak.conf'),'# Runtime configuration is supplied by the protected Cryol service environment.')
     Copy-Item -LiteralPath (Join-Path $kc.FullName 'conf/cache-ispn.xml') -Destination $conf.FullName

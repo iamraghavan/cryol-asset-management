@@ -13,5 +13,12 @@
 | pgx, pgpassfile, pgservicefile and puddle | MIT |
 | Go standard library and golang.org/x modules | BSD-3-Clause |
 | PostgreSQL, separately provisioned | PostgreSQL License |
+| Zustand, BullMQ, ioredis, pg and amqplib | MIT |
+| Keycloak and OpenSearch | Apache-2.0 |
+| Valkey | BSD-3-Clause |
+| RabbitMQ | MPL-2.0 |
+| NGINX | BSD-2-Clause |
+| .NET runtime, Windows App SDK and setup source | MIT |
+| Eclipse Temurin OpenJDK runtime | GPL-2.0 with Classpath Exception; see bundled legal notices |
 
 Retain the applicable copyright and license notices with redistributable artifacts. Frontend build, lint, generator and test tooling are development inputs. Review actual installer contents and regenerate the complete notices before shipping packages.
