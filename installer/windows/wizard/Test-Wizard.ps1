@@ -12,7 +12,7 @@ $manifest=Join-Path $preview 'test.manifest'
 & $Dotnet publish (Join-Path $PSScriptRoot 'CryolSetupWizard.csproj') -c Release -r win-x64 -p:Platform=x64 ('-p:ApplicationManifest='+$manifest) -o (Join-Path $preview 'app')
 if($LASTEXITCODE -ne 0){throw 'Wizard accessibility test build failed.'}
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-function Find-Name($parent,[string]$name){$parent.FindFirst([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name))}
+function Find-Name($parent,[string]$name){for($attempt=0;$attempt -lt 30;$attempt++){$found=$parent.FindFirst([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty,$name));if($found){return $found};Start-Sleep -Milliseconds 100}}
 function Invoke-Button($element){if(!$element){throw 'Expected accessible button missing.'};$element.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()}
 $process=Start-Process -FilePath (Join-Path $preview 'app/CryolSetupWizard.exe') -WindowStyle Hidden -PassThru
 try{
@@ -42,4 +42,7 @@ try{
  Invoke-Button $next;Start-Sleep -Milliseconds 300
  if(!(Find-Name $window 'Installation mode')){throw 'Installation mode screen was not reached.'}
  Write-Output 'PASS: native wizard launches, exposes named controls, selects the client profile, accepts the license and completes requirement validation through UI Automation.'
+}catch{
+ if($window){$buttons=$window.FindAll([System.Windows.Automation.TreeScope]::Descendants,[System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty,[System.Windows.Automation.ControlType]::Button));foreach($button in $buttons){Write-Output ('Accessible button: '+$button.Current.Name)}}
+ throw
 }finally{if(!$process.HasExited){Stop-Process -Id $process.Id}}

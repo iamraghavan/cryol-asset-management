@@ -53,6 +53,11 @@ public static class Preflight
         {
             var occupied = IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners().Any(x => x.Port == config.Port);
             result.Add(new("PORT", occupied && !existing ? "blocker" : "pass", occupied ? "The chosen port is in use; only an identified Cryol service may be stopped." : "Application port is available."));
+            if(OperatingSystem.IsWindows() && config.Profile=="standard" && !existing) {
+                var listeners=IPGlobalProperties.GetIPGlobalProperties().GetActiveTcpListeners();
+                foreach(var dependency in new[]{(Name:"PostgreSQL",Port:15432,Managed:config.DatabaseUrl==""),(Name:"Keycloak",Port:18180,Managed:config.KeycloakIssuer=="")})
+                    if(dependency.Managed && listeners.Any(x=>x.Port==dependency.Port))result.Add(new("DEPENDENCY_PORT","blocker",$"Managed {dependency.Name} port {dependency.Port} is already in use. Select the existing managed installation or configure an existing service."));
+            }
         }
         var browser = OperatingSystem.IsWindows() ? DetectWindowsBrowser() : null;
         result.Add(new("BROWSER", browser == null ? "warning" : "pass", browser ?? "No supported browser was detected automatically. Install a current Edge, Chrome, Firefox or Safari before opening the application."));

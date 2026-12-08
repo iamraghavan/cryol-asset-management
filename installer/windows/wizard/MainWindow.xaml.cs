@@ -54,6 +54,17 @@ public sealed partial class MainWindow : Window
         else if (value == "standard" && config.PublicUrl == "https://localhost:8443") config = config with { PublicUrl = "http://127.0.0.1:8080", Hostname = "127.0.0.1", Port = 8080, AutoStart = true };
     }
     private void Error(string message) { Notice.Message = message; Notice.IsOpen = true; }
+    private void LoadExisting() {
+        try {
+            var folder=Path.GetFullPath(config.Directory);
+            using var installation=JsonDocument.Parse(File.ReadAllText(Path.Combine(folder,"installation.json")));
+            var path=installation.RootElement.GetProperty("configuration").GetString()!;
+            if(!Path.GetFullPath(path).StartsWith(folder.TrimEnd(Path.DirectorySeparatorChar)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))throw new SetupException("INVALID_REGISTRATION","The saved configuration is outside this managed installation.");
+            var loaded=SetupJson.Load<SetupConfig>(path);
+            config=loaded with {Directory=folder,Action=config.Action=="install"?"update":config.Action,AcceptLicense=false,Offline=config.Offline,PackageDirectory=config.PackageDirectory,ReleaseUrl=config.ReleaseUrl};
+            ShowPage();
+        }catch(Exception error){Error(error is SetupException?error.Message:"No saved managed configuration was found. Choose the managed installation folder or use custom settings.");}
+    }
 
     private void ShowPage()
     {
@@ -69,6 +80,8 @@ public sealed partial class MainWindow : Window
                 Paragraph("Your assets, endpoint inventory and business history remain yours. Setup verifies the computer and release package before changing the installation.");
                 Choice("Operation", ["install", "update", "repair"], config.Action, value => config = config with { Action = value });
                 Choice("Install for", ["client", "standard", "enterprise"], config.Profile, SelectProfile);
+                Text("Managed installation folder",config.Directory,value=>config=config with {Directory=value});
+                var load=new Button {Content="Load existing settings"};load.Click+=(_,_)=>LoadExisting();Fields.Children.Add(load);
                 Paragraph("For an existing installation, choose its managed application folder. Source-code checkouts use the separate developer updater.");
                 break;
             case 1:

@@ -67,6 +67,12 @@ try {
     $dump=Join-Path $backupDir ('before-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)+'.dump')
     Native (Join-Path $pgBin 'pg_dump.exe') @('-w','-h',$uri.Host,'-p',"$($uri.Port)",'-U',[Uri]::UnescapeDataString($login[0]),'-d',$uri.AbsolutePath.TrimStart('/'),'-Fc','-f',$dump) | Out-Null
     Native (Join-Path $pgBin 'pg_restore.exe') @('--list',$dump) | Out-Null
+    if(!$config.keycloakIssuer){
+        $identityDump=Join-Path $backupDir ('keycloak-before-'+(Get-Date -Format 'yyyyMMdd-HHmmss')+'-'+[guid]::NewGuid().ToString('N').Substring(0,6)+'.dump')
+        $env:PGPASSWORD=$secrets.keycloakPassword
+        Native (Join-Path $pgBin 'pg_dump.exe') @('-w','-h','127.0.0.1','-p','15432','-U','cryol_keycloak','-d','keycloak','-Fc','-f',$identityDump) | Out-Null
+        Native (Join-Path $pgBin 'pg_restore.exe') @('--list',$identityDump) | Out-Null
+    }
     Phase 'migrating'
     Native $cli @('migrate')
     Native $cli @('schema-check')
@@ -101,7 +107,9 @@ try {
         [IO.File]::WriteAllText((Join-Path $data 'access.local.txt'),"Cryol: $origin`r`nKeycloak username: admin`r`nKeycloak password: $($secrets.userPassword)`r`n")
     }
     if (!$config.keycloakIssuer) {
-        $kc=Join-Path $data 'keycloak-runtime'
+        $releaseHash=[Security.Cryptography.SHA256]::Create()
+        try{$runtimeId=[BitConverter]::ToString($releaseHash.ComputeHash([Text.Encoding]::UTF8.GetBytes([IO.Path]::GetFullPath($release)))).Replace('-','').Substring(0,12).ToLowerInvariant()}finally{$releaseHash.Dispose()}
+        $kc=Join-Path (Join-Path $data 'keycloak-runtime') $runtimeId
         New-Item -ItemType Directory -Path $kc -Force | Out-Null
         foreach($folder in @('bin','lib','providers','conf','themes')) {
             Copy-Item -LiteralPath (Join-Path $release ('runtime/keycloak/'+$folder)) -Destination $kc -Recurse -Force

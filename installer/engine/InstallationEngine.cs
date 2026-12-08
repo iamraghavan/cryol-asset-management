@@ -19,6 +19,7 @@ public sealed class InstallationEngine(IProgress<ProgressEvent> progress)
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(run, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
         else await Preflight.Execute("icacls.exe", [run, "/inheritance:r", "/grant:r", Environment.UserName + ":(OI)(CI)F", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"], cancel);
         var journal = Path.Combine(run, "journal.json");
+        var savedConfiguration=Path.Combine(run,"configuration.json");SetupJson.Save(savedConfiguration,config);
         void Report(string phase, string message, int percent, bool canCancel = true) { SetupJson.Save(journal, new { phase, message, percent, canCancel, timestamp = DateTimeOffset.UtcNow }); progress.Report(new(phase, message, percent, canCancel)); }
         Report("verify", "Validating the signed release package", 5);
         string source = config.PackageDirectory;
@@ -80,7 +81,7 @@ public sealed class InstallationEngine(IProgress<ProgressEvent> progress)
             if (!response.IsSuccessStatusCode) throw new SetupException("NOT_READY", "Services were installed but Cryol is not ready. Inspect the setup logs.");
             await ClientShortcuts(config, root, cancel);
         }
-        SetupJson.Save(Path.Combine(root, "installation.json"), new { version = manifest.Version, lineage = manifest.Lineage, release, config.Profile, config.PublicUrl, config.Components, installedAt = DateTimeOffset.UtcNow });
+        SetupJson.Save(Path.Combine(root, "installation.json"), new { version = manifest.Version, lineage = manifest.Lineage, release, configuration=savedConfiguration, config.Profile, config.PublicUrl, config.Components, installedAt = DateTimeOffset.UtcNow });
         Report("finished", "Cryol " + manifest.Version + " is ready", 100, false);
     }
 
